@@ -513,6 +513,10 @@ checks:
     absence: true
     needs: [conditional_access_policies]
     action: Add the application to the standard policy set.
+    undecided: >-
+      SELECT c.app_id, 'A policy that may cover it could not be evaluated.'
+      AS reason FROM ca_coverage c
+      WHERE c.role = 'resource' AND c.state = 'not assessed'
     query: |
       SELECT c.app_id, c.object_id, '' AS item,
              'Coverage for sign in is: ' || c.state || '.' AS detail
@@ -550,6 +554,10 @@ checks:
       s.app_id IN (SELECT c.app_id FROM ca_coverage c WHERE c.role = 'workload'
       AND c.state <> 'not eligible')
     action: Add a location or risk policy for the service principal.
+    undecided: >-
+      SELECT c.app_id, 'A policy that may cover it could not be evaluated.'
+      AS reason FROM ca_coverage c
+      WHERE c.role = 'workload' AND c.state = 'not assessed'
     query: |
       SELECT c.app_id, c.object_id, '' AS item,
              'Coverage as a workload identity is: ' || c.state || '.' AS detail,
@@ -716,14 +724,16 @@ checks:
       SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
              'Policy ' || p.name || '. ' || p.detail
              || ' It holds ' || r.grants || ' grants and offers '
-             || r.offers || ' permissions.' AS detail,
-             CASE WHEN p.risk <> 'derived' AND r.sensitive = 1 THEN 'hard'
+             || r.offers || ' permissions.'
+             || CASE WHEN r.unread <> '[]' THEN ' What else it holds could not be read.'
+                     ELSE '' END AS detail,
+             CASE WHEN p.risk <> 'derived' AND (r.sensitive = 1 OR r.unread <> '[]') THEN 'hard'
                   ELSE 'advisory' END AS gate
       FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
       JOIN subject s ON s.app_id = p.app_id
       WHERE s.assessed = 1 AND p.risk IN ('fixed', 'unverified', 'derived')
   POL-02:
-    title: Accepts mapped claims without its own signing key
+    title: Accepts mapped claims without needing its own signing key
     gate: hard
     needs: [applications]
     scope: s.application_id <> ''
@@ -733,7 +743,9 @@ checks:
       SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
              'Policy ' || p.name || '. ' || p.detail
              || ' It holds ' || r.grants || ' grants and offers '
-             || r.offers || ' permissions.' AS detail,
+             || r.offers || ' permissions.'
+             || CASE WHEN r.unread <> '[]' THEN ' What else it holds could not be read.'
+                     ELSE '' END AS detail,
              CASE WHEN s.single_tenant = 0 THEN 'hard' ELSE 'advisory' END AS gate
       FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
       JOIN subject s ON s.app_id = p.app_id
@@ -748,7 +760,9 @@ checks:
       SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
              'Policy ' || p.name || '. ' || p.detail
              || ' It holds ' || r.grants || ' grants and offers '
-             || r.offers || ' permissions.' AS detail
+             || r.offers || ' permissions.'
+             || CASE WHEN r.unread <> '[]' THEN ' What else it holds could not be read.'
+                     ELSE '' END AS detail
       FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
       JOIN subject s ON s.app_id = p.app_id
       WHERE s.assessed = 1 AND p.risk IN ('long lived')
@@ -762,7 +776,9 @@ checks:
       SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
              'Policy ' || p.name || '. ' || p.detail
              || ' It holds ' || r.grants || ' grants and offers '
-             || r.offers || ' permissions.' AS detail
+             || r.offers || ' permissions.'
+             || CASE WHEN r.unread <> '[]' THEN ' What else it holds could not be read.'
+                     ELSE '' END AS detail
       FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
       JOIN subject s ON s.app_id = p.app_id
       WHERE s.assessed = 1 AND p.risk IN ('weak signature')
@@ -776,7 +792,9 @@ checks:
       SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
              'Policy ' || p.name || '. ' || p.detail
              || ' It holds ' || r.grants || ' grants and offers '
-             || r.offers || ' permissions.' AS detail
+             || r.offers || ' permissions.'
+             || CASE WHEN r.unread <> '[]' THEN ' What else it holds could not be read.'
+                     ELSE '' END AS detail
       FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
       JOIN subject s ON s.app_id = p.app_id
       WHERE s.assessed = 1 AND p.risk IN ('password sign in')
@@ -790,29 +808,34 @@ checks:
       SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
              'Policy ' || p.name || '. ' || p.detail
              || ' It holds ' || r.grants || ' grants and offers '
-             || r.offers || ' permissions.' AS detail,
-             CASE WHEN r.sensitive = 1 THEN 'hard' ELSE 'advisory' END AS gate
+             || r.offers || ' permissions.'
+             || CASE WHEN r.unread <> '[]' THEN ' What else it holds could not be read.'
+                     ELSE '' END AS detail,
+             CASE WHEN r.sensitive = 1 OR r.unread <> '[]' THEN 'hard'
+                  ELSE 'advisory' END AS gate
       FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
       JOIN subject s ON s.app_id = p.app_id
       WHERE s.assessed = 1 AND p.risk IN ('exempt')
   POL-07:
     title: Policy that cannot be read
     gate: review
-    needs: [claims_policies, token_lifetime_policies, token_issuance_policies, home_realm_policies]
+    needs: [claims_policies, claims_policy_targets, token_lifetime_policies, token_lifetime_policy_targets, token_issuance_policies, token_issuance_policy_targets, home_realm_policies, home_realm_policy_targets]
     action: >-
       Read the definition by hand and correct it.
     query: |
       SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
              'Policy ' || p.name || '. ' || p.detail
              || ' It holds ' || r.grants || ' grants and offers '
-             || r.offers || ' permissions.' AS detail
+             || r.offers || ' permissions.'
+             || CASE WHEN r.unread <> '[]' THEN ' What else it holds could not be read.'
+                     ELSE '' END AS detail
       FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
       JOIN subject s ON s.app_id = p.app_id
       WHERE s.assessed = 1 AND p.risk IN ('unreadable')
   TEN-03:
-    title: Custom consent policy that allows any permission
+    title: Custom consent policy that lets any application have too much
     gate: tenant
-    needs: [consent_policies, role_definitions, authorization_policy]
+    needs: [consent_policies, role_definitions, authorization_policy, service_principals]
     scope: ""
     action: >-
       Name the permissions and the applications it is for.

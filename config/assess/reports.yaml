@@ -42,15 +42,15 @@ drift:
       SELECT c.app_id, c.object_id, c.key_id, c.kind, c.label, c.state,
       s.display_name FROM credential c JOIN subject s ON s.app_id = c.app_id
   permissions:
-    needs: [applications, service_principals, app_role_assignments, delegated_grants, role_assignments, role_eligibility, memberships]
-    key: [holder_id, form, resource_id, permission_id, permission, principal_id, scope]
+    needs: [applications, service_principals, app_role_assignments, app_role_assigned_to, delegated_grants, role_assignments, role_eligibility, memberships, owned_objects]
+    key: [app_id, holder_id, form, resource_id, permission_id, permission, principal_id, scope]
     shown: [holder, form, resource, permission, principal]
     query: >-
       SELECT holder_app_id AS app_id, holder_id, holder, form, resource_id,
       resource, permission_id, permission, principal_id, principal, scope
       FROM permission_grant WHERE form <> 'declared only'
   powers:
-    needs: [applications, service_principals, app_role_assignments, delegated_grants, role_definitions, role_assignments, role_eligibility, memberships, application_owners, service_principal_owners]
+    needs: [applications, service_principals, app_role_assignments, delegated_grants, role_definitions, role_assignments, role_eligibility, memberships, owned_objects, application_owners, service_principal_owners]
     key: [identity_id, power]
     shown: [identity, power]
     query: >-
@@ -276,7 +276,7 @@ views:
   policies:
     title: Custom policies and what they put at risk
     noun: policies
-    needs: [claims_policies, claims_policy_targets, token_lifetime_policies, token_lifetime_policy_targets, token_issuance_policies, token_issuance_policy_targets, home_realm_policies, home_realm_policy_targets, app_management_policies, app_management_policy_targets, consent_policies]
+    needs: [applications, app_role_assignments, delegated_grants, role_assignments, role_eligibility, role_definitions, memberships, owned_objects, claims_policies, claims_policy_targets, token_lifetime_policies, token_lifetime_policy_targets, token_issuance_policies, token_issuance_policy_targets, home_realm_policies, home_realm_policy_targets, app_management_policies, app_management_policy_targets, consent_policies]
     columns: [application, kind, policy, risk, weaknesses, grants, highest_tier]
     query: |
       SELECT CASE WHEN p.app_id = '' THEN 'every application'
@@ -286,13 +286,14 @@ views:
              CASE WHEN p.weaknesses = '[]' THEN 'none found'
                   WHEN p.weaknesses LIKE '%"unreadable"%' THEN 'unknown'
                   WHEN p.app_id = '' OR r.sensitive = 1 THEN 'high'
+                  WHEN r.unread <> '[]' THEN 'unknown'
                   WHEN r.grants > 0 OR r.offers > 0 THEN 'medium'
                   ELSE 'low' END AS risk,
              COALESCE((SELECT GROUP_CONCAT(w.detail, ' ') FROM policy_risk w
                        WHERE w.policy_id = p.policy_id AND w.app_id = p.app_id
                          AND w.object_id = p.object_id), '') AS weaknesses,
              r.grants, r.offers, r.highest_tier, r.highest_level, r.powers,
-             r.permissions, p.settings
+             r.permissions, r.unread, p.settings
       FROM attached_policy p LEFT JOIN subject s ON s.app_id = p.app_id
       LEFT JOIN reach r ON r.app_id = p.app_id
       ORDER BY CASE risk WHEN 'high' THEN 0 WHEN 'unknown' THEN 1

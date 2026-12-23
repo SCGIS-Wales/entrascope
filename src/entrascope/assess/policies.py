@@ -13,6 +13,8 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, NamedTuple
 
+from entrascope.assess.checks import TIERING_SOURCE
+from entrascope.assess.powers import granted_powers
 from entrascope.assess.store import ABOUT, Evidence, Row
 from entrascope.config import AssessConfig, PolicyRules
 from entrascope.discovery import strings, text
@@ -214,11 +216,10 @@ def token_policies(
 
 
 def loosened(
-    policy: Row, default: Row, names: Mapping[str, str], shorter: Callable[[str], Any]
+    policy: Row, theirs: Row, names: Mapping[str, str], shorter: Callable[[str], Any]
 ) -> list[Weakness]:
     """Return where an exemption asks for less than the tenant's own rule."""
     ours = policy.get("restrictions") or {}
-    theirs = default.get(names["application"]) or {}
     weak = []
     for field in (names["secrets"], names["certificates"]):
         exempt = {
@@ -257,6 +258,12 @@ def management_policies(
         ),
         {},
     )
+    principals = {text(row["object_id"]) for row in evidence.of("service_principals")}
+
+    def rules_for(object_id: str) -> Row:
+        kind = "service_principal" if object_id in principals else "application"
+        return dict(default.get(names[kind]) or {})
+
     policies = {
         text(row["policy_id"]): row for row in evidence.of("app_management_policies")
     }
@@ -267,7 +274,9 @@ def management_policies(
             by_object[text(row["object_id"])],
             text(row["object_id"]),
             policy["restrictions"] or {},
-            loosened(policy, default, names, days) if policy["enabled"] else [],
+            loosened(policy, rules_for(text(row["object_id"])), names, days)
+            if policy["enabled"]
+            else [],
         )
         for row in evidence.of("app_management_policy_targets")
         if text(row["object_id"]) in by_object
@@ -278,25 +287,63 @@ def management_policies(
 
 def unlimited(value: Any, rules: PolicyRules) -> bool:
     """Return whether a condition holds nothing back. An absent one does not."""
-    given = [item.lower() for item in strings(value)]
+    given = [item.lower() for item in strings(value) if item]
     return not given or any(item in rules.unlimited for item in given)
 
 
-def broad(
+def for_anybody(
     entry: Mapping[str, Any], names: Mapping[str, str], rules: PolicyRules
 ) -> bool:
-    """Return whether a condition set allows any permission to any application."""
-    return not entry.get(names["verified_only"]) and all(
+    """Return whether a condition set is open to any application."""
+    return all(
         unlimited(entry.get(names[name]), rules)
-        for name in (
-            "permissions",
-            "resource",
-            "classification",
-            "clients",
-            "publishers",
-            "tenants",
-        )
+        for name in ("clients", "publishers", "tenants")
     )
+
+
+def offered_permissions(evidence: Evidence, assess: AssessConfig) -> dict[str, str]:
+    """Return the name of every role and scope in the tenant, by identifier."""
+    names = assess.sources.nested["permission"]
+    return {
+        text(item.get(names["permission_id"])): text(item.get(names["value"]))
+        for principal in evidence.of("service_principals")
+        for kind in ("app_roles", "scopes")
+        for item in principal.get(kind) or []
+    }
+
+
+def too_much(
+    entry: Mapping[str, Any],
+    names: Mapping[str, str],
+    offered: Mapping[str, str],
+    evidence: Evidence,
+    assess: AssessConfig,
+) -> list[Weakness]:
+    """Return what a condition set allows that no application should just get.
+
+    Naming the resource, or asking for a verified publisher, does not make
+    every permission safe. Naming a tier 0 permission does not either.
+    """
+    rules = assess.policies
+    kind = text(entry.get(names["kind"])) or "any"
+    if unlimited(entry.get(names["permissions"]), rules):
+        if not unlimited(entry.get(names["classification"]), rules):
+            return []
+        resource = text(entry.get(names["resource"]))
+        where = "" if unlimited(resource, rules) else f" of {resource}"
+        return [Weakness("any permission", f"every {kind} permission{where}")]
+    weak = []
+    for item in strings(entry.get(names["permissions"])):
+        name = offered.get(item)
+        if name is None:
+            weak.append(Weakness("unreadable", f"the unknown permission {item}"))
+        elif granted_powers(name, assess.powers) or (
+            evidence.tiers is not None and evidence.tiers.get(item) == "0"
+        ):
+            weak.append(Weakness("tier 0 permission", f"{name}, as {kind}"))
+        elif evidence.tiers is None:
+            weak.append(Weakness("unreadable", f"{name}, which has no tier here"))
+    return weak
 
 
 def consent_users(
@@ -330,6 +377,7 @@ def consent_policies(
     """
     rules, names = assess.policies, assess.sources.nested["consent_condition"]
     ours, rows = set(app_ids), []
+    offered = offered_permissions(evidence, assess)
     for policy in evidence.of("consent_policies"):
         policy_id = text(policy["policy_id"])
         if re.fullmatch(rules.built_in_consent_policy, policy_id):
@@ -340,15 +388,22 @@ def consent_policies(
             weak.append(Weakness("unreadable", "Its conditions were not returned."))
         users = ", ".join(consent_users(policy_id, evidence, assess)) or "nobody yet"
         for entry in includes or []:
-            if broad(entry, names, rules):
-                kind = text(entry.get(names["kind"])) or "any"
-                weak.append(
-                    Weakness(
-                        "any permission",
-                        f"It allows consent to every {kind} permission for any "
-                        f"application. It can be used by: {users}.",
-                    )
+            if not for_anybody(entry, names, rules):
+                continue
+            limit = (
+                "any application from a verified publisher"
+                if entry.get(names["verified_only"])
+                else "any application"
+            )
+            excluded = len(policy["excludes"] or [])
+            narrowed = f" It has {excluded} exclusions." if excluded else ""
+            weak += [
+                item._replace(
+                    detail=f"It allows consent to {item.detail} for {limit}. It "
+                    f"can be used by: {users}.{narrowed}"
                 )
+                for item in too_much(entry, names, offered, evidence, assess)
+            ]
         named = {
             text(item)
             for entry in includes or []
@@ -363,7 +418,7 @@ def consent_policies(
 
 
 def unsigned_mapping(evidence: Evidence, subjects: Iterable[Row]) -> list[Row]:
-    """Return applications that take mapped claims with no signing key of their own."""
+    """Return applications that take mapped claims without needing their own key."""
     accepts = {
         text(row["app_id"])
         for row in evidence.of("applications")
@@ -371,8 +426,8 @@ def unsigned_mapping(evidence: Evidence, subjects: Iterable[Row]) -> list[Row]:
     }
     weak = Weakness(
         "no signing key",
-        "It accepts mapped claims without a signing key of its own, so it cannot "
-        "tell a token whose claims were changed.",
+        "It accepts mapped claims without needing a signing key of its own, so a "
+        "claim somebody changed can go unnoticed.",
     )
     policy = {"policy_id": "accepts mapped claims", "display_name": ""}
     return [
@@ -420,11 +475,67 @@ def first_of(order: Sequence[str], found: Iterable[str]) -> str:
     return next((item for item in order if item in present), "")
 
 
+def unread_sources(
+    evidence: Evidence, subjects: Iterable[Row], assess: AssessConfig
+) -> dict[str, list[str]]:
+    """Return the permission sources that were not read whole, by application."""
+    everywhere: list[str] = []
+    partly: dict[str, list[str]] = {}
+    for name in assess.policies.permission_sources:
+        if name == TIERING_SOURCE:
+            if evidence.tiers is None:
+                everywhere.append(name)
+            continue
+        status = evidence.statuses.get(name)
+        if status is not None and (
+            status.state == "collected"
+            or (
+                status.state == "unlicensed"
+                and assess.sources.sources[name].unlicensed_means_none
+            )
+        ):
+            continue
+        if status is not None and status.state == "partial" and status.gaps:
+            for item in status.gaps:
+                partly.setdefault(item, []).append(name)
+        else:
+            everywhere.append(name)
+    return {
+        row["app_id"]: sorted(
+            {
+                *everywhere,
+                *partly.get(text(row["application_id"]), []),
+                *partly.get(text(row["service_principal_id"]), []),
+            }
+        )
+        for row in subjects
+    }
+
+
+def through_groups(granted: Sequence[Row]) -> list[Row]:
+    """Return what each application gets from the groups it is in."""
+    by_holder: dict[str, list[Row]] = {}
+    for row in granted:
+        if row["holder_type"] == "group":
+            by_holder.setdefault(text(row["holder_id"]), []).append(row)
+    return [
+        {
+            **row,
+            "holder_app_id": member["holder_app_id"],
+            "form": f"{row['form']}, through the group {member['resource']}",
+        }
+        for member in granted
+        if member["form"] == "group membership"
+        for row in by_holder.get(text(member["resource_id"]), [])
+    ]
+
+
 def reach_rows(
     subjects: Iterable[Row],
-    granted: Iterable[Row],
+    granted: Sequence[Row],
     exposed: Iterable[Row],
     powers: Iterable[Row],
+    unread: Mapping[str, list[str]],
 ) -> list[Row]:
     """Return everything each application can do, and everything it lets in.
 
@@ -433,7 +544,7 @@ def reach_rows(
     does not.
     """
     held: dict[str, list[Row]] = {}
-    for row in granted:
+    for row in (*granted, *through_groups(granted)):
         if row["form"] != "declared only" and row["holder_app_id"]:
             held.setdefault(row["holder_app_id"], []).append(row)
     offered: dict[str, list[Row]] = {}
@@ -459,6 +570,7 @@ def reach_rows(
                 "highest_tier": tier,
                 "highest_level": level,
                 "powers": sorted(able.get(app_id, set())),
+                "unread": unread[app_id],
                 "sensitive": tier == "0" or bool(able.get(app_id)) or level == "admin",
                 "permissions": sorted(
                     {

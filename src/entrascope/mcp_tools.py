@@ -9,17 +9,20 @@ Tools read. There is no tool that changes the directory.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+import json
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal, cast
 
 from azure.core.credentials import TokenCredential
 from fastmcp import FastMCP
+from fastmcp.tools import ToolResult
 from fastmcp.utilities.authorization import AuthCheck
 
 from entrascope.assess.analyse import (
     application_report,
+    caveats,
     coverage_where,
     rows_where,
     summary,
@@ -539,6 +542,17 @@ def register_assess_tools(
         settings = load_assess_config(config).sources.collection
         return find_run(settings, run, tenant)
 
+    def listed(
+        stored: Path, name: str, rows: Sequence[Mapping[str, Any]]
+    ) -> ToolResult:
+        """Return rows, and beside them every source that was not read whole."""
+        shown = list(payload(rows, config))
+        missing = caveats(stored, config, name)
+        return ToolResult(
+            content=[json.dumps(shown), *missing],
+            structured_content={"result": shown, "caveats": missing},
+        )
+
     @server.tool(
         name="assess_summary",
         auth=auth,
@@ -583,9 +597,10 @@ def register_assess_tools(
         limit: int = 200,
         run: str = LATEST,
         tenant: str | None = None,
-    ) -> list[dict[str, Any]]:
-        rows = rows_where(folder(run, tenant), config, "permissions", app, tier=tier)
-        return list(payload(rows[: max(0, limit)], config))
+    ) -> ToolResult:
+        stored = folder(run, tenant)
+        rows = rows_where(stored, config, "permissions", app, tier=tier)
+        return listed(stored, "permissions", rows[: max(0, limit)])
 
     @server.tool(
         name="assess_creators",
@@ -597,9 +612,10 @@ def register_assess_tools(
     )
     def assess_creators(
         app: str | None = None, run: str = LATEST, tenant: str | None = None
-    ) -> list[dict[str, Any]]:
-        rows = rows_where(folder(run, tenant), config, "creators", app)
-        return list(payload(rows, config))
+    ) -> ToolResult:
+        stored = folder(run, tenant)
+        rows = rows_where(stored, config, "creators", app)
+        return listed(stored, "creators", rows)
 
     @server.tool(
         name="assess_credentials",
@@ -616,9 +632,10 @@ def register_assess_tools(
         limit: int = 200,
         run: str = LATEST,
         tenant: str | None = None,
-    ) -> list[dict[str, Any]]:
-        rows = rows_where(folder(run, tenant), config, "credentials", app, state=state)
-        return list(payload(rows[: max(0, limit)], config))
+    ) -> ToolResult:
+        stored = folder(run, tenant)
+        rows = rows_where(stored, config, "credentials", app, state=state)
+        return listed(stored, "credentials", rows[: max(0, limit)])
 
     @server.tool(
         name="assess_coverage",
@@ -634,9 +651,10 @@ def register_assess_tools(
         state: str | None = None,
         run: str = LATEST,
         tenant: str | None = None,
-    ) -> list[dict[str, Any]]:
-        rows = coverage_where(folder(run, tenant), config, app, state)
-        return list(payload(rows, config))
+    ) -> ToolResult:
+        stored = folder(run, tenant)
+        rows = coverage_where(stored, config, app, state)
+        return listed(stored, "coverage", rows)
 
     @server.tool(
         name="assess_policies",
@@ -654,9 +672,10 @@ def register_assess_tools(
         risk: str | None = None,
         run: str = LATEST,
         tenant: str | None = None,
-    ) -> list[dict[str, Any]]:
-        rows = rows_where(folder(run, tenant), config, "policies", app, risk=risk)
-        return list(payload(rows, config))
+    ) -> ToolResult:
+        stored = folder(run, tenant)
+        rows = rows_where(stored, config, "policies", app, risk=risk)
+        return listed(stored, "policies", rows)
 
     @server.tool(
         name="assess_retirement",
@@ -673,11 +692,10 @@ def register_assess_tools(
         verdict: str | None = None,
         run: str = LATEST,
         tenant: str | None = None,
-    ) -> list[dict[str, Any]]:
-        rows = rows_where(
-            folder(run, tenant), config, "retirement", app, verdict=verdict
-        )
-        return list(payload(rows, config))
+    ) -> ToolResult:
+        stored = folder(run, tenant)
+        rows = rows_where(stored, config, "retirement", app, verdict=verdict)
+        return listed(stored, "retirement", rows)
 
     @server.tool(
         name="assess_drift",

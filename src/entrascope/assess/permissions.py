@@ -515,6 +515,7 @@ def directory_roles(
                         )
                     ),
                     "resource": "the directory",
+                    "resource_class": "directory",
                     "form": form,
                     "acts_as": ACTS_AS[form],
                     "kind": "Directory role",

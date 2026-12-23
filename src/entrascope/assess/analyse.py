@@ -104,7 +104,13 @@ def build_tables(evidence: Evidence, config: Config, assess: AssessConfig) -> Ta
     controls = powers.edges(granted, owners, subjects)
     exposed = permissions.exposed_roles(evidence, directory, assess)
     able = powers.power_rows(granted, controls, assess)
-    reach = policies.reach_rows(subjects, granted, exposed, able)
+    reach = policies.reach_rows(
+        subjects,
+        granted,
+        exposed,
+        able,
+        policies.unread_sources(evidence, subjects, assess),
+    )
     attached = policies.attached_policies(
         evidence, subjects, assess, lifecycle.duration_days
     )
@@ -169,7 +175,7 @@ def analyse_run(folder: Path, config: Config) -> dict[str, Any]:
     with new_database(folder, settings) as connection:
         for table, rows in build_tables(evidence, config, assess).items():
             insert(connection, table, rows, tenant, run_id)
-        findings, unjudged = run_checks(connection, evidence, assess)
+        findings, unjudged, blind = run_checks(connection, evidence, assess)
         insert(connection, "finding", findings, tenant, run_id)
         insert(connection, "not_assessed", unjudged, tenant, run_id)
         placed = postures(table_rows(connection, "subject"), findings, unjudged, assess)
@@ -179,7 +185,7 @@ def analyse_run(folder: Path, config: Config) -> dict[str, Any]:
         run_id,
         text(evidence.manifest["collected_at"]),
         findings,
-        unjudged,
+        blind,
         settings,
     )
     log.info("analysed run %s: %d findings", run_id, len(findings))

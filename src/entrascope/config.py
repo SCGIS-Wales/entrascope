@@ -783,6 +783,7 @@ class PolicyRules(_Frozen):
     built_in_consent_policy: str
     consent_action: str
     unlimited: tuple[str, ...]
+    permission_sources: tuple[str, ...]
     retirement: RetirementNames
 
 
@@ -826,6 +827,8 @@ class CheckSpec(_Frozen):
     absence: bool = False
     #: A tenant control without which the check cannot be made.
     requires: str = ""
+    #: Finds the applications it cannot be made for, and the reason for each.
+    undecided: str = ""
     #: Whether not having made it is a reason to refuse a grant.
     blocks_unseen: bool = True
 

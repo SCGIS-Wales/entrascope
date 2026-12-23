@@ -301,6 +301,7 @@ TABLES: dict[str, tuple[str, ...]] = {
         "powers",
         "sensitive",
         "permissions",
+        "unread",
     ),
     "retirement": (
         "app_id",
@@ -469,6 +470,12 @@ def find_run(
         raise ConfigError(
             f"There is no finished run{whose} under {root}.\n"
             "  Collect one with:  entrascope assess collect"
+        )
+    tenants = sorted({item.parent.name for item in runs})
+    if len(tenants) > 1:
+        raise ConfigError(
+            f"There are runs of {len(tenants)} tenants here: {', '.join(tenants)}.\n"
+            "  Say which one is meant with:  --tenant <tenant id>"
         )
     chosen = runs[-1:] if run == LATEST else [item for item in runs if item.name == run]
     if not chosen:

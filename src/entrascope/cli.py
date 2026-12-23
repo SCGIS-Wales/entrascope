@@ -3613,7 +3613,8 @@ def assess_decide(
             found["reasons"]
             or [{"rule": found["rule"], "detail": "Nothing stands in the way."}],
             settings,
-            f"{found['decision'].capitalize()}: {found['permission']['value']}",
+            f"{found['decision'].capitalize()}: {found['permission']['value']}, "
+            f"tenant {found['tenant_id']}, run {found['run_id']}",
             ("rule", "detail", "action"),
             "reasons",
         )
