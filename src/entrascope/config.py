@@ -680,6 +680,8 @@ class Thresholds(_Frozen):
     unused_grace_days: int
     dormant_days: int
     decision_max_age_days: int
+    max_access_token_minutes: int
+    trial_days: int
     age_bands: tuple[int, ...]
     workload_identity_plans: tuple[str, ...]
     policy_sets: dict[str, tuple[str, ...]]
@@ -751,6 +753,37 @@ class Powers(_Frozen):
     tier_zero_powers: tuple[str, ...]
     looks_like_a_power_action: str
     reviewed_actions: tuple[str, ...]
+
+
+class PolicyKind(_Frozen):
+    """One kind of policy: where it is read and what it is attached to."""
+
+    source: str
+    targets: str
+    root: str
+    tenant_default: bool = False
+
+
+class RetirementNames(_Frozen):
+    """Words that suggest an application was never meant to stay."""
+
+    words: tuple[str, ...]
+    whole_words: tuple[str, ...]
+    harmless: tuple[str, ...]
+
+
+class PolicyRules(_Frozen):
+    """What makes a custom policy a risk."""
+
+    kinds: dict[str, PolicyKind]
+    names: dict[str, str | tuple[str, ...]]
+    identity_claims: tuple[str, ...]
+    unverified_attributes: tuple[str, ...]
+    weak_algorithms: tuple[str, ...]
+    built_in_consent_policy: str
+    consent_action: str
+    unlimited: tuple[str, ...]
+    retirement: RetirementNames
 
 
 class ClassRules(_Frozen):
@@ -846,6 +879,7 @@ class AssessConfig(_Frozen):
     tiers: Tiers
     powers: Powers
     classes: ClassRules
+    policies: PolicyRules
     checks: Checks
     reports: Reports
 
@@ -1201,6 +1235,7 @@ ASSESS_FILES = {
     "tiers": "tiers.yaml",
     "powers": "powers.yaml",
     "classes": "classes.yaml",
+    "policies": "policies.yaml",
     "checks": "checks.yaml",
     "reports": "reports.yaml",
 }

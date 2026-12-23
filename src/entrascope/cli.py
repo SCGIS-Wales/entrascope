@@ -853,6 +853,8 @@ Examples:
   entrascope assess permissions --app APP12540
   entrascope assess creators                  what can create an application
   entrascope assess coverage --state uncovered
+  entrascope assess policies --risk high      custom policies and what they risk
+  entrascope assess retirement                test and temporary applications
   entrascope assess report --out ./reports    registers, sheets and evidence
   entrascope assess decide --consumer APP12540 --producer APP02830 \\
     --permission documents.read --type role
@@ -3376,6 +3378,81 @@ def assess_coverage(
         tenant,
         lambda rows: [
             row for row in about(rows, app) if state is None or row["state"] in wanted
+        ],
+    )
+
+
+@assess.command("policies")
+@run_option
+@tenant_option
+@app_option
+@click.option(
+    "--risk",
+    type=click.Choice(("high", "medium", "low", "unknown", "none found")),
+    default=None,
+    help="Only policies of this risk.",
+)
+@click.pass_context
+@handled
+def assess_policies(
+    context: click.Context,
+    run: str,
+    tenant: str | None,
+    app: str | None,
+    risk: str | None,
+) -> None:
+    """List custom policies, and weigh each against every permission in reach.
+
+    Covers claims mapping, token lifetime, token issuance, home realm discovery,
+    app management and consent policies.
+    """
+    from entrascope.assess.analyse import about
+
+    show_view(
+        context,
+        "policies",
+        run,
+        tenant,
+        lambda rows: [
+            row for row in about(rows, app) if risk is None or row["risk"] == risk
+        ],
+    )
+
+
+@assess.command("retirement")
+@run_option
+@tenant_option
+@app_option
+@click.option(
+    "--verdict",
+    type=click.Choice(("retire", "in use", "too new to say", "usage not assessed")),
+    default=None,
+    help="Only applications judged this way.",
+)
+@click.pass_context
+@handled
+def assess_retirement(
+    context: click.Context,
+    run: str,
+    tenant: str | None,
+    app: str | None,
+    verdict: str | None,
+) -> None:
+    """List applications named test, temp, delete and the like, and judge them.
+
+    The name puts one on the list. Its recorded use decides the verdict.
+    """
+    from entrascope.assess.analyse import about
+
+    show_view(
+        context,
+        "retirement",
+        run,
+        tenant,
+        lambda rows: [
+            row
+            for row in about(rows, app)
+            if verdict is None or row["verdict"] == verdict
         ],
     )
 

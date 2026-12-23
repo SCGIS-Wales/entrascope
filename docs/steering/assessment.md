@@ -123,6 +123,40 @@ name service of that machine, and the answers are kept with the run. An
 internal name looked up from outside looks missing, so collect from a machine
 that can resolve what your applications use.
 
+## Custom policies
+
+Claims mapping, token lifetime, token issuance, home realm discovery, app
+management and consent policies are read with what each is attached to. The
+rules are in `config/assess/policies.yaml`.
+
+A weakness is in the policy. Its risk comes from the application. Every
+application permission, delegated grant, directory role, group and offered
+permission is counted, and the policies view lists them all. The same weakness
+is high on an application with a tier 0 grant, an admin level or a power over
+other identities, medium on one that holds or offers anything, and low on the
+rest. A definition nobody can read is unknown and never a pass.
+
+Reading consent policies needs `Policy.Read.PermissionGrant`, which
+`Policy.Read.All` does not cover.
+
+## Temporary names
+
+A name that holds test, temp, delete and similar words, in any case, puts an
+application or service principal on the list. The words are in the same file,
+and so are words such as latest and template that only look like them.
+Everything but the service principals of Microsoft is considered.
+
+| Verdict | Means |
+| --- | --- |
+| retire | No activity is recorded, or none within `dormant_days` |
+| in use | It was active within `dormant_days`, whatever its name says |
+| too new to say | It was created within `dormant_days` |
+| usage not assessed | The activity report could not be read |
+
+Entra records the last sign in and not the first, so an application last used
+within `trial_days` of its creation is described as looking like a trial. That
+is a reason to ask its owner, and not proof. Nothing is ever deleted.
+
 ## Posture and decision
 
 | Posture | Means |

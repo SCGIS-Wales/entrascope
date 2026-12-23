@@ -11,6 +11,8 @@ documents:
   creators: {view: creators, formats: [csv, markdown]}
   coverage: {view: coverage, formats: [csv]}
   findings: {view: findings, formats: [csv]}
+  custom-policies: {view: policies, formats: [csv, markdown]}
+  retirement: {view: retirement, formats: [csv, markdown]}
 
 # The tables of the summary, in order.
 summary:
@@ -58,6 +60,15 @@ summary:
       SELECT c.age_band AS days_expired, COUNT(*) AS credentials
       FROM credential c WHERE c.state = 'expired'
       GROUP BY 1 ORDER BY MIN(c.days_expired)
+  - title: Custom policies attached to applications
+    query: |
+      SELECT p.kind, COUNT(*) AS attached,
+             SUM(CASE WHEN p.weaknesses <> '[]' THEN 1 ELSE 0 END) AS with_a_weakness
+      FROM attached_policy p WHERE p.app_id <> '' GROUP BY 1 ORDER BY 1
+  - title: Applications named as temporary
+    query: |
+      SELECT t.verdict, t.priority, COUNT(*) AS applications
+      FROM retirement t GROUP BY 1, 2 ORDER BY 1, 2
   - title: Findings by check
     query: |
       SELECT f.check_id, f.title, f.severity, COUNT(*) AS findings
@@ -204,3 +215,45 @@ views:
              c.users, c.conditions, c.excluded_by, c.incomplete_sets
       FROM ca_coverage c JOIN subject s ON s.app_id = c.app_id
       ORDER BY s.display_name, c.role
+  policies:
+    title: Custom policies and what they put at risk
+    noun: policies
+    needs: [claims_policies, claims_policy_targets, token_lifetime_policies, token_lifetime_policy_targets, token_issuance_policies, token_issuance_policy_targets, home_realm_policies, home_realm_policy_targets, app_management_policies, app_management_policy_targets, consent_policies]
+    columns: [application, kind, policy, risk, weaknesses, grants, highest_tier]
+    query: |
+      SELECT CASE WHEN p.app_id = '' THEN 'every application'
+                  ELSE s.display_name END AS application,
+             COALESCE(s.company_app_id, '') AS company_app_id, p.app_id,
+             p.object_id, p.kind, p.name AS policy, p.policy_id,
+             CASE WHEN p.weaknesses = '[]' THEN 'none found'
+                  WHEN p.weaknesses LIKE '%"unreadable"%' THEN 'unknown'
+                  WHEN p.app_id = '' OR r.sensitive = 1 THEN 'high'
+                  WHEN r.grants > 0 OR r.offers > 0 THEN 'medium'
+                  ELSE 'low' END AS risk,
+             COALESCE((SELECT GROUP_CONCAT(w.detail, ' ') FROM policy_risk w
+                       WHERE w.policy_id = p.policy_id AND w.app_id = p.app_id
+                         AND w.object_id = p.object_id), '') AS weaknesses,
+             r.grants, r.offers, r.highest_tier, r.highest_level, r.powers,
+             r.permissions, p.settings
+      FROM attached_policy p LEFT JOIN subject s ON s.app_id = p.app_id
+      LEFT JOIN reach r ON r.app_id = p.app_id
+      ORDER BY CASE risk WHEN 'high' THEN 0 WHEN 'unknown' THEN 1
+                         WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
+               application, p.kind, p.name
+  retirement:
+    title: Applications named as temporary
+    noun: applications
+    needs: [sign_in_activity]
+    columns: [application, words, verdict, priority, reason, owners]
+    query: |
+      SELECT s.display_name AS application, s.company_app_id, t.app_id,
+             t.object_id, s.class, s.provenance, s.enabled, t.words, t.verdict,
+             t.priority, t.reason, t.last_activity, s.created, t.grants,
+             t.live_credentials,
+             COALESCE((SELECT GROUP_CONCAT(DISTINCT o.owner_name) FROM owner o
+                       WHERE o.app_id = t.app_id), '') AS owners
+      FROM retirement t JOIN subject s ON s.app_id = t.app_id
+      ORDER BY CASE t.verdict WHEN 'retire' THEN 0 WHEN 'usage not assessed' THEN 1
+                              WHEN 'in use' THEN 2 ELSE 3 END,
+               CASE t.priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+               s.display_name

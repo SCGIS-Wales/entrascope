@@ -14,6 +14,11 @@ max_certificate_days: 365
 unused_grace_days: 30
 # No activity recorded for this long counts as dormant.
 dormant_days: 90
+# An application last used within this many days of being created was tried out.
+trial_days: 30
+# The longest an access token may last. Entra picks 60 to 90 minutes by itself,
+# and an access token cannot be taken back.
+max_access_token_minutes: 90
 # A grant is not decided on a run older than this.
 decision_max_age_days: 7
 # Upper edges of the age bands in the credential register and the ledger.

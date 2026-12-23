@@ -16,7 +16,9 @@ from entrascope.assess import (
     ledger,
     lifecycle,
     permissions,
+    policies,
     powers,
+    retirement,
     surface,
 )
 from entrascope.assess.checks import run_checks
@@ -100,6 +102,17 @@ def build_tables(evidence: Evidence, config: Config, assess: AssessConfig) -> Ta
     directory = permissions.directory_of(evidence, principals, subjects, assess)
     granted = permissions.permission_ledger(evidence, directory, config, assess)
     controls = powers.edges(granted, owners, subjects)
+    exposed = permissions.exposed_roles(evidence, directory, assess)
+    able = powers.power_rows(granted, controls, assess)
+    reach = policies.reach_rows(subjects, granted, exposed, able)
+    attached = policies.attached_policies(
+        evidence, subjects, assess, lifecycle.duration_days
+    )
+    usage = surface.usage_rows(evidence, subjects, now)
+    credentials = lifecycle.credentials(
+        evidence, principals, subjects, now, config, assess
+    )
+    activity = evidence.statuses.get("sign_in_activity")
     known = [
         *app_ids,
         *(text(row[name]) for row in principals for name in ("app_id", "object_id")),
@@ -112,9 +125,9 @@ def build_tables(evidence: Evidence, config: Config, assess: AssessConfig) -> Ta
         "subject": subjects,
         "owner": owners,
         "permission_grant": granted,
-        "role_exposed": permissions.exposed_roles(evidence, directory, assess),
+        "role_exposed": exposed,
         "role_definition": powers.role_definitions(evidence, assess),
-        "power": powers.power_rows(granted, controls, assess),
+        "power": able,
         "edge": controls,
         "creation": powers.creations(evidence),
         "approved": powers.approvals(assess),
@@ -123,11 +136,21 @@ def build_tables(evidence: Evidence, config: Config, assess: AssessConfig) -> Ta
         "ca_coverage": coverage.coverage_rows(evidence, principals, subjects, assess),
         "surface": surface.surface_rows(evidence, subjects, assess),
         "redirect": surface.redirect_rows(evidence, subjects),
-        "usage": surface.usage_rows(evidence, subjects, now),
+        "usage": usage,
         "protection": surface.protection_rows(evidence, subjects),
         "recommendation": evidence.of("recommendations"),
-        "credential": lifecycle.credentials(
-            evidence, principals, subjects, now, config, assess
+        "credential": credentials,
+        "attached_policy": attached,
+        "policy_risk": policies.weaknesses(attached),
+        "reach": reach,
+        "retirement": retirement.retirement_rows(
+            subjects,
+            usage,
+            reach,
+            credentials,
+            assess.policies.retirement,
+            assess.thresholds,
+            activity_read=activity is not None and activity.state == "collected",
         ),
         "tenant_control": [
             *lifecycle.controls(lifecycle.policy_limits(evidence, assess)),

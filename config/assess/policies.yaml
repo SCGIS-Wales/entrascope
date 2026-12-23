@@ -1,0 +1,125 @@
+# How the custom policies attached to applications are read, and what makes one
+# a risk. A policy is weighed against every permission its application holds or
+# offers, so the same weakness matters more on an application that can do more.
+
+# Each kind of policy: the source that lists them, the source that says what
+# each is attached to, and the key its definition sits under. tenant_default
+# marks the kinds that can apply to every application without being attached.
+kinds:
+  claims mapping:
+    source: claims_policies
+    targets: claims_policy_targets
+    root: ClaimsMappingPolicy
+  token lifetime:
+    source: token_lifetime_policies
+    targets: token_lifetime_policy_targets
+    root: TokenLifetimePolicy
+    tenant_default: true
+  token issuance:
+    source: token_issuance_policies
+    targets: token_issuance_policy_targets
+    root: TokenIssuancePolicy
+  home realm discovery:
+    source: home_realm_policies
+    targets: home_realm_policy_targets
+    root: HomeRealmDiscoveryPolicy
+    tenant_default: true
+
+# The keys inside a definition.
+names:
+  claims: ClaimsSchema
+  claim_source: Source
+  claim_id: ID
+  claim_value: Value
+  claim_transformation: TransformationId
+  claim_types: [SamlClaimType, JwtClaimType]
+  access_lifetime: AccessTokenLifetime
+  signing_algorithm: SigningAlgorithm
+  cloud_password: AllowCloudPasswordValidation
+
+# Claims an application uses to decide who somebody is or what they may do. The
+# last part of a claim type is compared, in any case.
+identity_claims:
+  - upn
+  - email
+  - emailaddress
+  - nameidentifier
+  - name
+  - unique_name
+  - preferred_username
+  - oid
+  - objectidentifier
+  - sub
+  - employeeid
+  - role
+  - roles
+  - group
+  - groups
+
+# Attributes nobody verifies, or that people can change about themselves. An
+# application that trusts one of these for identity can be told a lie.
+unverified_attributes:
+  - mail
+  - othermail
+  - othermails
+  - mobilephone
+  - telephonenumber
+  - displayname
+  - givenname
+  - surname
+
+# Signing algorithms no longer considered safe, by the end of their name.
+weak_algorithms: [rsa-sha1]
+
+# Consent policies Microsoft ships. Only the others are custom.
+built_in_consent_policy: '^microsoft-.*'
+# The directory role action that lets somebody consent under a named policy.
+consent_action: 'microsoft\.directory/servicePrincipals/managePermissionGrantsFor\w+\.(?P<policy>.+)'
+# The values of a condition that hold nothing back.
+unlimited: [all, any]
+
+# Names that suggest an application was never meant to stay. The name puts it on
+# the list and nothing more. Whether it was used decides what is said about it.
+retirement:
+  # Found anywhere in a name, in any case, joined to other words or not.
+  words:
+    - test
+    - temp
+    - delete
+    - dummy
+    - sandbox
+    - deprecated
+    - obsolete
+    - decommission
+    - throwaway
+    - unused
+  # Found only as a whole word, because they turn up inside too many others.
+  whole_words:
+    - tmp
+    - tst
+    - del
+    - poc
+    - demo
+    - trial
+    - spike
+    - pilot
+    - experiment
+    - example
+    - sample
+    - remove
+    - old
+  # Words that hold one of the above and mean something else.
+  harmless:
+    - latest
+    - greatest
+    - fastest
+    - contest
+    - protest
+    - attest
+    - testament
+    - testimonial
+    - template
+    - temperature
+    - temporal
+    - contemporary
+    - attempt
