@@ -81,9 +81,40 @@ assessed. The export is a list of objects with `appId`, `uniqueName`,
 ## Checks
 
 A check is a query in `checks.yaml`, with its gate, the sources it needs and
-the action for the owner. `checks.py` runs them all and knows none of them. An
-object that a source could not be read for is left out of the findings and
-listed as not assessed.
+the action for the owner. `checks.py` runs them all and knows none of them.
+
+What a check found stands, however much else it could not see. An object that a
+source could not be read for is listed as not assessed unless the check found
+something on it anyway. A check for something missing is marked `absence` and
+says nothing about such an object, because everything seems to be missing where
+nobody could look.
+
+## Permissions
+
+`permissions.py` writes one row for each grant and sums up nothing. A row names
+the holder, the resource, the form the grant takes and how it acts: as the
+application itself, or as a person who signed in.
+
+The tier of a Microsoft Graph application permission comes from a published
+dataset. The dataset is not part of this package, because its licence differs.
+`tiers.yaml` pins its address and digest, collect downloads it once, and
+`--tiering-dataset` takes a copy where there is no internet. Without it the
+checks that need a tier are not assessed. A permission of our own takes its
+level from the last part of its name, and a name outside the convention counts
+as admin.
+
+## Powers
+
+`powers.yaml` names five powers, and the permissions and directory role actions
+that give each one. `powers.py` follows them through groups, ownership and
+control of another identity until nothing new turns up. A name that looks like
+a power and is not in the map is raised for review as CRE-06.
+
+## Conditional Access
+
+`coverage.py` works out who each policy targets, for an application as the
+thing signed in to and as the thing that signs in. It is a static reading, not
+a simulation. A filter rule it does not understand gives not assessed.
 
 ## The ledger
 

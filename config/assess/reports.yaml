@@ -39,3 +39,66 @@ views:
       FROM finding f LEFT JOIN subject s ON s.app_id = f.app_id
       ORDER BY CASE f.severity WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,
                f.check_id, application, f.item
+  permissions:
+    title: Permission ledger
+    noun: grants
+    needs: [app_role_assignments, app_role_assigned_to, delegated_grants, role_assignments, memberships, owned_objects]
+    columns: [holder, form, resource, permission, tier, acts_as]
+    query: |
+      SELECT g.holder, g.holder_type, g.holder_app_id, g.holder_id AS object_id,
+             g.company_app_id, g.holder_class, g.provenance, g.form, g.acts_as,
+             g.resource, g.resource_app_id, g.resource_class, g.kind,
+             g.permission, g.permission_id, g.description, g.resolved,
+             g.consent_type, g.principal, g.worst_user, g.scope, g.created,
+             g.declared, g.tier, g.tier_source, g.level, g.powers, g.evidence
+      FROM permission_grant g
+      ORDER BY g.holder, g.form, g.resource, g.permission
+  creators:
+    title: Identities that can create identities
+    noun: identities
+    needs: [app_role_assignments, delegated_grants, role_assignments, role_eligibility, role_definitions, memberships, owned_objects]
+    columns: [identity, routes, direct, also_holds, approved, footprint]
+    query: |
+      SELECT p.identity AS application, p.identity, p.identity_type,
+             p.app_id, p.identity_id AS object_id,
+             COALESCE(s.company_app_id, '') AS company_app_id,
+             COALESCE(s.class, '') AS class,
+             GROUP_CONCAT(DISTINCT p.route || ': ' || p.via) AS routes,
+             CASE WHEN MAX(p.direct) = 1 THEN 'yes' ELSE 'no' END AS direct,
+             GROUP_CONCAT(DISTINCT p.reach) AS reach,
+             COALESCE((SELECT GROUP_CONCAT(DISTINCT q.power) FROM power q
+                       WHERE q.identity_id = p.identity_id
+                         AND q.power IN ('P3', 'P4')), '') AS also_holds,
+             CASE WHEN EXISTS (SELECT 1 FROM approved a WHERE a.app_id = p.app_id
+                                 AND a.kind = 'creator')
+                  THEN 'yes' ELSE 'no' END AS approved,
+             (SELECT COUNT(*) FROM edge e
+              WHERE e.source_id = p.identity_id) AS footprint,
+             (SELECT COUNT(*) FROM edge e JOIN subject t ON t.app_id = e.target_app_id
+              WHERE e.source_id = p.identity_id
+                AND t.provenance IN ('legacy', 'claimed')) AS outside_inventory,
+             (SELECT COUNT(DISTINCT c.target_id) FROM creation c
+              WHERE c.by_id = p.identity_id
+                 OR (p.app_id <> '' AND c.by_app_id = p.app_id)) AS recent_creations,
+             COALESCE((SELECT GROUP_CONCAT(DISTINCT e.source) FROM edge e
+                       WHERE p.app_id <> '' AND e.target_app_id = p.app_id), '')
+               AS controlled_by,
+             COALESCE((SELECT GROUP_CONCAT(DISTINCT c.state) FROM credential c
+                       WHERE c.app_id = p.app_id), '') AS credentials,
+             COALESCE((SELECT c.state FROM ca_coverage c WHERE c.app_id = p.app_id
+                         AND c.role = 'workload'), '') AS coverage
+      FROM power p LEFT JOIN subject s ON s.app_id = p.app_id
+      WHERE p.power = 'P1'
+      GROUP BY p.identity_id
+      ORDER BY approved, MAX(p.direct) DESC, p.identity
+  coverage:
+    title: Conditional Access coverage
+    noun: applications and roles
+    needs: [conditional_access_policies, security_attributes]
+    columns: [application, role, state, policies, controls]
+    query: |
+      SELECT s.display_name AS application, s.company_app_id, c.app_id,
+             c.object_id, s.class, c.role, c.state, c.policies, c.controls,
+             c.users, c.conditions, c.excluded_by, c.incomplete_sets
+      FROM ca_coverage c JOIN subject s ON s.app_id = c.app_id
+      ORDER BY s.display_name, c.role

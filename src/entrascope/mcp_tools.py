@@ -556,6 +556,9 @@ NOT_EXPOSED: dict[str, str] = {
     "assess analyse": "Writes to this machine. The tools read the result.",
     "assess findings": "Covered by the assessment tools once a run is stored.",
     "assess credentials": "Covered by the assessment tools once a run is stored.",
+    "assess permissions": "Covered by the assessment tools once a run is stored.",
+    "assess creators": "Covered by the assessment tools once a run is stored.",
+    "assess coverage": "Covered by the assessment tools once a run is stored.",
     "attempt": (
         "Opens a browser and waits for a person to sign in to it. There is "
         "nobody at a keyboard on this surface, so the flow could only ever "

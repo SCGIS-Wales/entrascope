@@ -1,0 +1,81 @@
+# What can be done to the identity system itself, and what confers it.
+#
+# Every run compares this with the permissions and role actions Microsoft lists
+# that day. One that looks like a power and is missing here is raised as CRE-06.
+
+powers:
+  P1: Create identity
+  P2: Add credential
+  P3: Grant permission
+  P4: Assign directory role
+  P5: Change ownership
+
+# Microsoft Graph permissions, application and delegated. Under tenant the power
+# reaches every identity. Under owned it reaches only what the holder owns.
+permissions:
+  Application.ReadWrite.All: {tenant: [P1, P2, P5]}
+  Application.ReadWrite.OwnedBy: {tenant: [P1], owned: [P2, P5]}
+  Application.ReadUpdate.All: {tenant: [P2, P5]}
+  AppRegistration.Create: {tenant: [P1]}
+  Directory.ReadWrite.All: {tenant: [P1]}
+  Directory.AccessAsUser.All: {tenant: [P1, P2, P3, P4, P5]}
+  AgentApplication.Create: {tenant: [P1]}
+  AgentIdentity.Create: {tenant: [P1]}
+  AgentIdentity.Create.All: {tenant: [P1]}
+  AgentIdentity.CreateAsManager: {tenant: [P1]}
+  AgentIdentity.ReadWrite.All: {tenant: [P1, P2, P5]}
+  AgentIdentityBlueprint.Create: {tenant: [P1]}
+  AgentIdentityBlueprint.ReadWrite.All: {tenant: [P1, P2, P5]}
+  AgentIdentityBlueprint.AddRemoveCreds.All: {tenant: [P2]}
+  AgentIdentityBlueprintPrincipal.Create: {tenant: [P1]}
+  AgentIdentityBlueprintPrincipal.ReadWrite.All: {tenant: [P1, P5]}
+  AgentIdUser.ReadWrite.All: {tenant: [P1]}
+  AgentIdUser.ReadWrite.IdentityParentedBy: {tenant: [P1]}
+  AppRoleAssignment.ReadWrite.All: {tenant: [P3]}
+  DelegatedPermissionGrant.ReadWrite.All: {tenant: [P3]}
+  Policy.ReadWrite.PermissionGrant: {tenant: [P3]}
+  PrivilegedAssignmentSchedule.ReadWrite.EntraAppRole: {tenant: [P3]}
+  PrivilegedEligibilitySchedule.ReadWrite.EntraAppRole: {tenant: [P3]}
+  RoleManagement.ReadWrite.Directory: {tenant: [P4]}
+  RoleAssignmentSchedule.ReadWrite.Directory: {tenant: [P4]}
+  RoleEligibilitySchedule.ReadWrite.Directory: {tenant: [P4]}
+  PrivilegedAccess.ReadWrite.AzureAD: {tenant: [P4]}
+  # Groups can hold directory roles, so membership of one is a way to a role.
+  PrivilegedAccess.ReadWrite.AzureADGroup: {tenant: [P4]}
+  PrivilegedEligibilitySchedule.ReadWrite.AzureADGroup: {tenant: [P4]}
+  PrivilegedAssignmentSchedule.ReadWrite.AzureADGroup: {tenant: [P4]}
+
+# A permission name of this shape that is not above has not been classified.
+looks_like_a_power: '(Application|AppRegistration|ServicePrincipal\w*|AgentIdentity\w*|AgentIdUser|AgentApplication|AppRoleAssignment|DelegatedPermissionGrant)\..*(Create|ReadWrite|ReadUpdate|AddRemoveCreds|Manage).*|(RoleManagement|RoleAssignmentSchedule|RoleEligibilitySchedule)\.ReadWrite\..*|Privileged\w+\.ReadWrite\.(AzureAD|Entra).*'
+# Names of that shape somebody has looked at and found to confer nothing here.
+reviewed:
+  - RoleManagement.ReadWrite.CloudPC
+  - RoleManagement.ReadWrite.Defender
+  - RoleManagement.ReadWrite.Exchange
+  - ServicePrincipalEndpoint.ReadWrite.All
+
+# Directory role actions. A role confers a power because of what is inside it
+# and never because of its name, so a custom role is covered by the same rule.
+actions:
+  P1:
+    - 'microsoft\.directory/(applications|servicePrincipals|agentIdentities|agentIdentityBlueprints|agentIdentityBlueprintPrincipals|agentUsers)(/\w+)?/(create|createAsOwner|createAsManager|allProperties/allTasks)'
+    - 'microsoft\.directory/(applications|servicePrincipals|agentIdentities|agentIdentityBlueprints|agentIdentityBlueprintPrincipals|agentUsers)/allTasks'
+  P2:
+    - 'microsoft\.directory/(applications|servicePrincipals|agentIdentities|agentIdentityBlueprints|agentIdentityBlueprintPrincipals)(\.\w+)?(/\w+)?/(credentials/update|allProperties/(allTasks|update))'
+  P3:
+    - 'microsoft\.directory/(servicePrincipals|agentIdentities|agentIdentityBlueprintPrincipals)/(appRoleAssignedTo/(update|allTasks)|managePermissionGrantsFor(All|Group)\..+|allProperties/allTasks)'
+    - 'microsoft\.directory/oAuth2PermissionGrants/(allProperties/allTasks|create|createAsOwner|allProperties/update|basic/update)'
+  P4:
+    - 'microsoft\.directory/(roleAssignments|roleDefinitions|scopedRoleMemberships|directoryRoles)/(allProperties/allTasks|allProperties/update|create)'
+  P5:
+    - 'microsoft\.directory/(applications|servicePrincipals|agentIdentities|agentIdentityBlueprints|agentIdentityBlueprintPrincipals)(\.\w+)?/(owners/update|allProperties/(allTasks|update))'
+# A role holding any of these across the tenant is tier 0.
+tier_zero_powers: [P2, P3, P4]
+
+# An action of this shape that no pattern above matched has not been classified.
+looks_like_a_power_action: 'microsoft\.directory/(applications|servicePrincipals|agent\w+|oAuth2PermissionGrants|roleAssignments|roleDefinitions)(/\w+)*/(create\w*|credentials/\w+|appRoleAssignedTo/\w+|owners/(update|\w*[aA]dd\w*)|allTasks)'
+reviewed_actions:
+  - microsoft.directory/servicePrincipals/createAsOwner/read
+  - microsoft.directory/applications/credentials/read
+  - microsoft.directory/servicePrincipals/credentials/read
+  - microsoft.directory/servicePrincipals/appRoleAssignedTo/read
