@@ -1,0 +1,12 @@
+# How an object is classed, and which classes are judged as a possible peer.
+
+# The shape Unity Deploy gives a unique name. It corroborates and never decides,
+# because whoever creates an application can set one. The inventory decides.
+unity_unique_name: '^(?P<name>.+)-(?P<environment>[A-Za-z]+)-(?P<app>APP\d{5})$'
+
+# Classes judged as a legacy peer. Everything else is listed and left out.
+assessed_classes:
+  - own-application
+  - own-registration-without-service-principal
+  - third-party
+  - unknown

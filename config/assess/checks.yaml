@@ -1,0 +1,208 @@
+# Every check: what it needs, what it finds, how much it matters and what the
+# owner does about it. A query reads the run's database and returns a row for
+# each finding:
+#
+#   app_id     the application the finding is about, empty for the tenant
+#   object_id  the object it sits on
+#   item       what on that object, such as a credential or a permission
+#   detail     the evidence in words
+#   gate       optional, where one check has more than one gate
+#
+# gate
+#   hard            fails the application outright
+#   hard-peer       stops it being a Trusted Peer
+#   hard-consumer   stops it being connected as the consumer
+#   hard-delegated  stops it being connected through a delegated permission
+#   advisory        lowers the score
+#   review          somebody has to decide something
+#   note            context
+#   tenant          a tenant wide control rather than an application
+#
+# needs    the sources the check rests on. Where one was not collected the
+#          check is reported as not assessed, never as passed.
+# scope    which subjects the check applies to, as a condition on subject.
+
+severities:
+  hard: error
+  hard-peer: error
+  hard-consumer: error
+  hard-delegated: error
+  advisory: warning
+  review: warning
+  tenant: warning
+  note: note
+
+# What each open finding costs. The score starts at 100 and orders the work. It
+# never decides a class on its own above the threshold in classes.yaml.
+score:
+  advisory: 5
+  review: 5
+
+checks:
+  OWN-01:
+    title: No accountable owner
+    gate: hard
+    needs: [application_owners, service_principal_owners, users]
+    action: Assign two accountable owners and record the AppID.
+    query: |
+      SELECT s.app_id, s.object_id, '' AS item,
+             CASE WHEN EXISTS (SELECT 1 FROM owner o WHERE o.app_id = s.app_id)
+                  THEN 'No owner is an enabled member user.'
+                  ELSE 'It has no owner.' END AS detail
+      FROM subject s
+      WHERE s.assessed = 1
+        AND NOT EXISTS (SELECT 1 FROM owner o
+                        WHERE o.app_id = s.app_id AND o.accountable = 1)
+  OWN-02:
+    title: A service principal is an owner
+    gate: advisory
+    needs: [application_owners, service_principal_owners]
+    action: Confirm it is the provisioner. Otherwise remove it.
+    query: |
+      SELECT DISTINCT o.app_id, o.object_id, o.owner_id AS item,
+             'Owned by the service principal ' || o.owner_name || '.' AS detail
+      FROM owner o JOIN subject s ON s.app_id = o.app_id
+      WHERE s.assessed = 1 AND o.owner_type = 'servicePrincipal'
+
+  PRV-01:
+    title: Claims to be deployed by Unity Deploy and is not
+    gate: hard
+    needs: [applications, unity_inventory]
+    scope: s.application_id <> ''
+    action: Investigate where it came from, then adopt it or remove it.
+    query: |
+      SELECT s.app_id, s.object_id, '' AS item,
+             'The unique name ' || s.unique_name || ' is in the Unity Deploy '
+             || 'pattern and the application is not in the inventory.' AS detail
+      FROM subject s WHERE s.provenance = 'claimed'
+
+  CRD-01:
+    title: Client secret present
+    gate: hard-peer
+    needs: [applications, service_principals]
+    action: Move to a certificate or to federation, then remove the secret.
+    query: |
+      SELECT c.app_id, c.object_id, c.key_id AS item,
+             'A client secret is registered on the ' || c.placed || '.' AS detail
+      FROM credential c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 AND c.kind = 'secret' AND c.saml_signing = 0
+        AND c.state <> 'expired'
+  CRD-02:
+    title: Credential lifetime above policy
+    gate: hard
+    needs: [applications, service_principals]
+    action: Rotate to a credential whose lifetime is within policy.
+    query: |
+      SELECT c.app_id, c.object_id, c.key_id AS item,
+             'The ' || c.kind || ' is valid for ' || c.lifetime_days
+             || ' days and the limit is ' || c.limit_days || '.' AS detail
+      FROM credential c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 AND c.saml_signing = 0 AND c.state <> 'expired'
+        AND c.lifetime_days > c.limit_days
+  CRD-03:
+    title: Credential on the service principal of an own application
+    gate: hard
+    needs: [service_principals]
+    scope: s.class = 'own-application'
+    action: Remove it, or document the reason with Enterprise Security.
+    query: |
+      SELECT c.app_id, c.object_id, c.key_id AS item,
+             'A ' || c.kind || ' sits on the service principal, where the '
+             || 'registration does not show it.' AS detail
+      FROM credential c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.class = 'own-application' AND c.placed = 'service principal'
+        AND c.saml_signing = 0
+  CRD-04:
+    title: Credential with no recorded use
+    gate: advisory
+    needs: [applications, service_principals, credential_activity]
+    action: Remove the unused credential.
+    query: |
+      SELECT c.app_id, c.object_id, c.key_id AS item,
+             'No use of this ' || c.kind || ' is recorded.' AS detail
+      FROM credential c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 AND c.kind <> 'federated' AND c.saml_signing = 0
+        AND c.state <> 'expired' AND c.last_use = ''
+        AND c.age_days > :unused_grace_days
+  CRD-05:
+    title: Instance property lock not enabled
+    gate: advisory
+    needs: [applications]
+    scope: s.application_id <> ''
+    action: Enable the instance property lock.
+    query: |
+      SELECT s.app_id, a.object_id, '' AS item,
+             'A credential can be added to the service principal without the '
+             || 'registration changing.' AS detail
+      FROM application a JOIN subject s ON s.app_id = a.app_id
+      WHERE COALESCE(a.lock_enabled, 0) = 0
+
+  LIF-01:
+    title: Expired credential still registered
+    gate: advisory
+    needs: [applications, service_principals]
+    action: Remove the expired entry. There is no service impact.
+    query: |
+      SELECT c.app_id, c.object_id, c.key_id AS item,
+             'The ' || c.kind || ' expired ' || c.days_expired || ' days ago.' AS detail,
+             CASE WHEN c.days_expired > :clean_up_days
+                  THEN 'hard-peer' ELSE 'advisory' END AS gate
+      FROM credential c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 AND c.state = 'expired' AND c.saml_signing = 0
+  LIF-02:
+    title: Every credential has expired
+    gate: hard-consumer
+    needs: [applications, service_principals, federated_credentials]
+    action: >-
+      Confirm whether the application still acts as a client. If it does not,
+      disable it, then delete it after the restore window. If it does, adopt it
+      into Unity Deploy with a certificate or federation.
+    query: |
+      SELECT c.app_id, s.object_id, '' AS item,
+             'All ' || COUNT(*) || ' credentials have expired and nothing '
+             || 'federated remains, so it cannot authenticate as a client.' AS detail
+      FROM credential c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 AND c.sole = 1
+      GROUP BY c.app_id, s.object_id
+  LIF-03:
+    title: Credential in use expires soon
+    gate: advisory
+    needs: [applications, service_principals, credential_activity]
+    action: Rotate it before it expires, to avoid an outage.
+    query: |
+      SELECT c.app_id, c.object_id, c.key_id AS item,
+             'The ' || c.kind || ' has recorded use and expires in '
+             || c.days_left || ' days.' AS detail
+      FROM credential c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 AND c.state = 'expiring' AND c.last_use <> ''
+  LIF-04:
+    title: Expired SAML signing certificate
+    gate: advisory
+    needs: [service_principals]
+    scope: s.service_principal_id <> ''
+    action: >-
+      Confirm single sign on still works, then renew the certificate or retire
+      the application.
+    query: |
+      SELECT DISTINCT c.app_id, c.object_id, c.thumbprint AS item,
+             'The SAML signing certificate expired ' || c.days_expired
+             || ' days ago.' AS detail
+      FROM credential c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 AND c.saml_signing = 1 AND c.kind = 'certificate'
+        AND c.state = 'expired' AND c.superseded = 0
+  MID-01:
+    title: Managed identity whose platform certificate has expired
+    gate: advisory
+    needs: [service_principals]
+    scope: s.class = 'managed-identity'
+    action: >-
+      The owner of the Azure resource confirms it is still needed. Otherwise
+      delete it.
+    query: |
+      SELECT s.app_id, s.object_id, '' AS item,
+             'Its newest platform certificate expired ' || MIN(c.days_expired)
+             || ' days ago.' AS detail
+      FROM credential c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.class = 'managed-identity'
+      GROUP BY s.app_id, s.object_id
+      HAVING SUM(c.state <> 'expired') = 0

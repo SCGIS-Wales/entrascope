@@ -203,12 +203,21 @@ an extra:
 ```bash
 pip install "entrascope[assess]"
 entrascope assess preflight
+entrascope assess collect --unity-inventory ./unity-inventory.json
+entrascope assess analyse
+entrascope assess findings --app APP12540
+entrascope assess credentials --state expired
 ```
 
 Preflight says who you are signed in as, which licences the tenant has and
 which sources can be read. Run it as a dedicated application holding only the
 read permissions it lists. An application that holds any permission able to
-change something is refused. [assessment.md](docs/steering/assessment.md) has
+change something is refused.
+
+Collect reads the tenant into a folder under `~/.entra/assess` that only you
+can open. Everything after that answers from the folder and uses no network. A
+source that could not be read is reported as not assessed, never as passed.
+[assessment.md](docs/steering/assessment.md) has
 the permissions and the design.
 
 ### Knowing where you stand

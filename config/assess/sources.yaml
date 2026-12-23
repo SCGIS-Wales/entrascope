@@ -18,6 +18,9 @@ collection:
   retry_statuses: [429, 500, 502, 503, 504]
   # Pages read from any one collection before it is called truncated.
   max_pages: 1000
+  # Properties dropped before anything is written to disk. The first three
+  # characters of a secret are still part of a secret.
+  never_stored: [hint, secretText, key]
   # How long one name may take to resolve, and how many are asked at once.
   dns_timeout_seconds: 3
   dns_workers: 16

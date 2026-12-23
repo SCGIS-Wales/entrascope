@@ -15,7 +15,7 @@ import re
 from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -626,6 +626,7 @@ class CollectionSettings(_Frozen):
     max_delay_seconds: float
     retry_statuses: tuple[int, ...]
     max_pages: int
+    never_stored: tuple[str, ...]
     dns_timeout_seconds: float
     dns_workers: int
 
@@ -658,10 +659,80 @@ class AssessSources(_Frozen):
     nested: dict[str, dict[str, str]]
 
 
+class Thresholds(_Frozen):
+    """The numbers the checks compare against."""
+
+    expiring_days: int
+    clean_up_days: int
+    max_secret_days: int
+    max_certificate_days: int
+    unused_grace_days: int
+    dormant_days: int
+    age_bands: tuple[int, ...]
+
+
+class ClassRules(_Frozen):
+    """How an object is classed."""
+
+    unity_unique_name: str
+    assessed_classes: tuple[str, ...]
+
+
+Gate = Literal[
+    "hard",
+    "hard-peer",
+    "hard-consumer",
+    "hard-delegated",
+    "advisory",
+    "review",
+    "note",
+    "tenant",
+]
+
+
+class CheckSpec(_Frozen):
+    """One check: what it needs, what it finds and what to do about it."""
+
+    title: str
+    gate: Gate
+    needs: tuple[str, ...]
+    action: str
+    query: str
+    scope: str = "s.assessed = 1"
+
+
+class Checks(_Frozen):
+    """The catalogue."""
+
+    severities: dict[Gate, Literal["error", "warning", "note"]]
+    score: dict[Gate, int]
+    checks: dict[str, CheckSpec]
+
+
+class ViewSpec(_Frozen):
+    """One view over a run, shared by every surface that shows it."""
+
+    title: str
+    noun: str
+    needs: tuple[str, ...]
+    columns: tuple[str, ...]
+    query: str
+
+
+class Reports(_Frozen):
+    """What each view and register shows."""
+
+    views: dict[str, ViewSpec]
+
+
 class AssessConfig(_Frozen):
     """The policy of the posture assessment, from config/assess."""
 
     sources: AssessSources
+    thresholds: Thresholds
+    classes: ClassRules
+    checks: Checks
+    reports: Reports
 
 
 class Config(_Frozen):
@@ -1011,6 +1082,10 @@ def load_config(explicit: Path | None = None) -> Config:
 ASSESS_DIRNAME = "assess"
 ASSESS_FILES = {
     "sources": "sources.yaml",
+    "thresholds": "thresholds.yaml",
+    "classes": "classes.yaml",
+    "checks": "checks.yaml",
+    "reports": "reports.yaml",
 }
 
 
