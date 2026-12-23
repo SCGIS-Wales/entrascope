@@ -18,11 +18,13 @@ from entrascope.cli import cli
 from entrascope.config import Config, load_assess_config
 from entrascope.models import ApiCallError, ConfigError, CredentialError, GraphReply
 from tests.assess_tenant import (
+    HOLDERS,
     NOW,
     TENANT,
     app_id,
     app_object,
     collected,
+    dataset,
     graph,
     ident,
     preflight,
@@ -60,7 +62,7 @@ def test_every_object_has_a_class(run: Path) -> None:
     classes = {row["display_name"]: row["class"] for row in table(run, "subject")}
     assert classes == {
         **dict.fromkeys(
-            ("clean", "legacy", "claimed", "abandoned", "expiring", "saml"),
+            ("clean", "legacy", "claimed", "abandoned", "expiring", "saml", *HOLDERS),
             "own-application",
         ),
         "headless": "own-registration-without-service-principal",
@@ -328,10 +330,12 @@ def test_the_commands_answer_from_the_stored_run(
 ) -> None:
     """Collect, analyse and look, as an engineer would."""
     from entrascope.assess import preflight as module
+    from entrascope.assess import tiering
 
     collected(config, monkeypatch, tmp_path / "elsewhere")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(module, "run_preflight", lambda *args, **kwargs: preflight())
+    monkeypatch.setattr(tiering, "load_dataset", lambda *args: dataset())
     inventory = tmp_path / "inventory.json"
     inventory.write_text(json.dumps([{"appId": app_id("clean")}]))
 
@@ -358,3 +362,16 @@ def test_the_commands_answer_from_the_stored_run(
         ).stdout
     )
     assert [row["application"] for row in named] == ["claimed"]
+    held = json.loads(
+        call("permissions", "--app", "rogue", "--tier", "0", "--output", "json").stdout
+    )
+    assert {row["permission"] for row in held} == {
+        "Application.ReadWrite.OwnedBy",
+        "AppRoleAssignment.ReadWrite.All",
+    }
+    makers = json.loads(call("creators", "--output", "json").stdout)
+    assert {"rogue", "provisioner", "root"} <= {row["identity"] for row in makers}
+    bare = json.loads(
+        call("coverage", "--state", "uncovered", "--output", "json").stdout
+    )
+    assert "legacy" in {row["application"] for row in bare}

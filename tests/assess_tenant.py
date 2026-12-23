@@ -6,6 +6,7 @@ name, so a failing test says which object it is about.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -114,6 +115,344 @@ def person(name: str, *, enabled: bool = True, guest: bool = False) -> Payload:
         "accountEnabled": enabled,
         "userType": "Guest" if guest else "Member",
     }
+
+
+GRAPH_APP = "00000003-0000-0000-c000-000000000000"
+RETIRED_APP = "00000002-0000-0000-c000-000000000000"
+DEFAULT_ACCESS = "00000000-0000-0000-0000-000000000000"
+GLOBAL_ADMINISTRATOR = "62e90394-69f5-4237-9190-012177145e10"
+
+#: Application permissions the made up Microsoft Graph offers, with the tier the
+#: made up dataset gives each. The last is in neither the dataset nor the map.
+GRAPH_ROLES = {
+    "Application.ReadWrite.OwnedBy": "0",
+    "Application.ReadWrite.All": "0",
+    "AppRoleAssignment.ReadWrite.All": "0",
+    "User.Read.All": "2",
+    "Mail.Send": "1",
+    "Application.CreateSomethingNew.All": "",
+}
+GRAPH_SCOPES = ("User.Read", "Application.ReadWrite.All", "Mail.Send")
+
+
+def offered(value: str, *members: str, enabled: bool = True) -> Payload:
+    """Return an app role as a resource describes one."""
+    return {
+        "id": ident(f"role {value}"),
+        "value": value,
+        "displayName": f"May {value}",
+        "isEnabled": enabled,
+        "allowedMemberTypes": list(members or ("Application",)),
+    }
+
+
+def scope(value: str, consent: str = "Admin") -> Payload:
+    """Return a delegated scope as a resource describes one."""
+    return {
+        "id": ident(f"scope {value}"),
+        "value": value,
+        "adminConsentDisplayName": f"May {value}",
+        "isEnabled": True,
+        "type": consent,
+    }
+
+
+def assignment(
+    holder: str, resource: str, role: str, kind: str = "ServicePrincipal"
+) -> Payload:
+    """Return an app role assignment."""
+    person = kind != "ServicePrincipal"
+    return {
+        "id": f"{holder}>{resource}>{role}",
+        "appRoleId": ident(f"role {role}") if role else DEFAULT_ACCESS,
+        "principalId": ident(holder) if person else sp_object(holder),
+        "principalDisplayName": holder,
+        "principalType": kind,
+        "resourceId": sp_object(resource),
+        "resourceDisplayName": resource,
+        "createdDateTime": days(-100),
+    }
+
+
+def grant(client: str, resource: str, scopes: str, person: str = "") -> Payload:
+    """Return a delegated grant, for one person or for the whole tenant."""
+    return {
+        "id": f"{client}>{resource}>{scopes}",
+        "clientId": sp_object(client),
+        "resourceId": sp_object(resource),
+        "consentType": "Principal" if person else "AllPrincipals",
+        "principalId": ident(person) if person else None,
+        "scope": scopes,
+    }
+
+
+def role_held(holder: str, role: str, kind: str, where: str = "/") -> Payload:
+    """Return a directory role assignment."""
+    identifier = sp_object(holder) if kind == "servicePrincipal" else ident(holder)
+    return {
+        "id": f"{holder}>{role}",
+        "roleDefinitionId": role,
+        "principalId": identifier,
+        "principal": {
+            "@odata.type": f"#microsoft.graph.{kind}",
+            "displayName": holder,
+        },
+        "directoryScopeId": where,
+    }
+
+
+def role_definition(
+    identifier: str, name: str, *actions: str, own: bool = False
+) -> Payload:
+    """Return a directory role with the actions inside it."""
+    return {
+        "id": identifier,
+        "displayName": name,
+        "isBuiltIn": not own,
+        "rolePermissions": [{"allowedResourceActions": list(actions)}],
+    }
+
+
+def dataset() -> bytes:
+    """Return a made up tiering dataset, in the shape of the published one."""
+    return json.dumps(
+        [
+            {"id": ident(f"role {name}"), "tier": tier, "assetName": name}
+            for name, tier in GRAPH_ROLES.items()
+            if tier
+        ]
+    ).encode()
+
+
+#: Applications there to hold permissions, clean in every other way.
+HOLDERS = ("api", "client", "provisioner", "rogue", "indirect", "roled", "grouped")
+
+
+def add_permissions(answers: dict[str, list[Payload]]) -> None:
+    """Add the applications that hold and offer permissions, and the grants."""
+    asks = {
+        "client": [
+            {
+                "resourceAppId": app_id("api"),
+                "resourceAccess": [
+                    {"id": ident("role documents.write"), "type": "Role"},
+                    {"id": ident("role documents.read"), "type": "Role"},
+                ],
+            },
+            {
+                "resourceAppId": GRAPH_APP,
+                "resourceAccess": [
+                    {"id": ident("role Application.ReadWrite.All"), "type": "Role"}
+                ],
+            },
+        ]
+    }
+    roles = [
+        offered("documents.read"),
+        offered("documents.write", "Application", "User"),
+        offered("documents.everything"),
+        offered("documents.admin", enabled=False),
+    ]
+    scopes = [scope("documents.write", "User"), scope("documents.read", "User")]
+    for name in HOLDERS:
+        answers["/applications"].append(
+            registration(
+                name,
+                requiredResourceAccess=asks.get(name, []),
+                **(
+                    {
+                        "appRoles": roles,
+                        "api": {
+                            "requestedAccessTokenVersion": 2,
+                            "oauth2PermissionScopes": scopes,
+                            "preAuthorizedApplications": [
+                                {
+                                    "appId": app_id("client"),
+                                    "delegatedPermissionIds": [
+                                        ident("scope documents.read")
+                                    ],
+                                }
+                            ],
+                        },
+                    }
+                    if name == "api"
+                    else {}
+                ),
+            )
+        )
+        answers["/servicePrincipals"].append(
+            principal(
+                name,
+                **(
+                    {"appRoles": roles, "oauth2PermissionScopes": scopes}
+                    if name == "api"
+                    else {}
+                ),
+            )
+        )
+        answers[f"/applications/{app_object(name)}/owners"] = [user_owner("ada")]
+    for row in answers["/servicePrincipals"]:
+        if row["displayName"] == "graph":
+            row |= {
+                "appId": GRAPH_APP,
+                "appRoles": [offered(name) for name in GRAPH_ROLES],
+                "oauth2PermissionScopes": [scope(name) for name in GRAPH_SCOPES],
+            }
+    answers["/servicePrincipals"].append(
+        principal("retired graph", MICROSOFT, appId=RETIRED_APP)
+    )
+    held = {
+        "client": [
+            assignment("client", "api", "documents.write"),
+            assignment("client", "api", "documents.admin"),
+            assignment("client", "graph", "Mail.Send"),
+            assignment("client", "retired graph", "old"),
+        ],
+        "provisioner": [
+            assignment("provisioner", "graph", "Application.ReadWrite.OwnedBy"),
+            assignment("provisioner", "graph", "AppRoleAssignment.ReadWrite.All"),
+        ],
+        "rogue": [
+            assignment("rogue", "graph", "Application.ReadWrite.OwnedBy"),
+            assignment("rogue", "graph", "AppRoleAssignment.ReadWrite.All"),
+            assignment("rogue", "graph", "Application.CreateSomethingNew.All"),
+        ],
+        "indirect": [
+            assignment("indirect", "graph", "AppRoleAssignment.ReadWrite.All")
+        ],
+    }
+    for name, items in held.items():
+        answers[f"/servicePrincipals/{sp_object(name)}/appRoleAssignments"] = items
+    answers[f"/servicePrincipals/{sp_object('api')}/appRoleAssignedTo"] = [
+        *held["client"][:2],
+        assignment("ada", "api", "documents.write", "User"),
+        assignment("staff", "api", "", "Group"),
+    ]
+    answers["/oauth2PermissionGrants"] = [
+        grant("client", "graph", "User.Read Application.ReadWrite.All", "root"),
+        grant("vendor", "graph", "User.Read Mail.Send"),
+        grant("client", "api", "documents.read"),
+    ]
+    creator, custom = ident("application administrator"), ident("custom role")
+    answers["/roleManagement/directory/roleDefinitions"] = [
+        role_definition(
+            GLOBAL_ADMINISTRATOR,
+            "Global Administrator",
+            "microsoft.directory/applications/allProperties/allTasks",
+            "microsoft.directory/roleAssignments/allProperties/allTasks",
+        ),
+        role_definition(
+            creator,
+            "Application Administrator",
+            "microsoft.directory/applications/create",
+            "microsoft.directory/applications/credentials/update",
+            "microsoft.directory/servicePrincipals/appRoleAssignedTo/update",
+        ),
+        role_definition(
+            custom,
+            "Registrar",
+            "microsoft.directory/applications/createAsOwner",
+            "microsoft.directory/agentThings/create",
+            own=True,
+        ),
+        role_definition(
+            ident("reader role"), "Reader", "microsoft.directory/users/standard/read"
+        ),
+    ]
+    answers["/roleManagement/directory/roleAssignments"] = [
+        role_held("root", GLOBAL_ADMINISTRATOR, "user"),
+        role_held("roled", custom, "servicePrincipal"),
+        role_held("operators", creator, "group"),
+        role_held("clean", creator, "servicePrincipal", f"/{app_object('legacy')}"),
+    ]
+    answers[f"/servicePrincipals/{sp_object('grouped')}/transitiveMemberOf"] = [
+        {
+            "@odata.type": "#microsoft.graph.group",
+            "id": ident("operators"),
+            "displayName": "operators",
+        }
+    ]
+    answers[f"/servicePrincipals/{sp_object('provisioner')}/ownedObjects"] = [
+        {
+            "@odata.type": "#microsoft.graph.application",
+            "id": app_object(name),
+            "displayName": name,
+            "appId": app_id(name),
+        }
+        for name in ("clean", "expiring")
+    ]
+    answers["/auditLogs/directoryAudits"] = [
+        {
+            "id": "event",
+            "activityDisplayName": "Add application",
+            "activityDateTime": days(-3),
+            "initiatedBy": {"app": {"servicePrincipalId": sp_object("provisioner")}},
+            "targetResources": [{"id": app_object("legacy")}],
+        }
+    ]
+    answers[f"/users/{ident('root')}"] = [person("root")]
+
+
+def policy(name: str, state: str = "enabled", **conditions: Any) -> Payload:
+    """Return a Conditional Access policy that blocks, for everybody."""
+    return {
+        "id": ident(name),
+        "displayName": name,
+        "state": state,
+        "conditions": conditions,
+        "grantControls": {"operator": "OR", "builtInControls": ["block"]},
+    }
+
+
+EVERYBODY = {"includeUsers": ["All"]}
+
+
+def add_policies(answers: dict[str, list[Payload]]) -> None:
+    """Add policies of every kind that coverage has to tell apart."""
+    answers["/identity/conditionalAccess/policies"] = [
+        policy(
+            "CA001 everything",
+            users=EVERYBODY,
+            applications={
+                "includeApplications": ["All"],
+                "excludeApplications": [app_id("legacy"), ident("gone")],
+            },
+        ),
+        policy(
+            "CA002 tagged",
+            users={"includeGroups": [ident("staff")]},
+            applications={
+                "applicationFilter": {
+                    "mode": "include",
+                    "rule": 'CustomSecurityAttribute.Governance_Tier -eq "Standard"',
+                }
+            },
+        ),
+        policy(
+            "CA003 trial",
+            "enabledForReportingButNotEnforced",
+            users=EVERYBODY,
+            applications={"includeApplications": [app_id("legacy")]},
+        ),
+        policy(
+            "WL001 locations",
+            clientApplications={
+                "includeServicePrincipals": [sp_object("clean")],
+            },
+            locations={"includeLocations": ["All"]},
+        ),
+    ]
+    answers["/subscribedSkus"].append(
+        {
+            "servicePlans": [
+                {"servicePlanName": "AAD_WRKLDID_P1", "provisioningStatus": "Success"}
+            ]
+        }
+    )
+    for name in ("api", "legacy"):
+        for row in answers["/servicePrincipals"]:
+            if row["displayName"] == name:
+                row["replyUrls"] = ["https://app.example.invalid/callback"]
 
 
 def graph() -> dict[str, list[Payload]]:
@@ -231,6 +570,8 @@ def graph() -> dict[str, list[Payload]]:
         "visitor": person("visitor", guest=True),
     }.items():
         answers[f"/users/{ident(name)}"] = [item]
+    add_permissions(answers)
+    add_policies(answers)
     return answers
 
 
@@ -293,10 +634,17 @@ def collected(
     answers: Mapping[str, Sequence[Payload]] | None = None,
     refused: Mapping[str, GraphReply] | None = None,
     inventory: tuple[dict[str, str], ...] | None = INVENTORY,
+    tiering: bytes | None = b"",
     now: datetime = NOW,
 ) -> Path:
     """Collect the made up tenant into a run folder under a home directory."""
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(collect, "fetch", fetcher(answers or graph(), refused or {}))
-    folder, _ = collect.collect_run(config, preflight(), inventory=inventory, now=now)
+    folder, _ = collect.collect_run(
+        config,
+        preflight(),
+        inventory=inventory,
+        tiering=dataset() if tiering == b"" else tiering,
+        now=now,
+    )
     return folder

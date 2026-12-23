@@ -15,36 +15,74 @@ from entrascope.assess.store import Evidence, Row, select
 from entrascope.config import AssessConfig, CheckSpec
 from entrascope.models import SourceStatus
 
-#: The name checks use for the inventory, which is supplied and not collected.
+#: What a check may need that is supplied rather than collected, and what to say
+#: when it was not.
 INVENTORY_SOURCE = "unity_inventory"
+TIERING_SOURCE = "tiering_dataset"
 
 
 def parameters(assess: AssessConfig) -> dict[str, Any]:
     """Return every number in thresholds.yaml, under its own name."""
-    return {
+    return {"retired_graph": assess.tiers.retired_graph} | {
         name: value
         for name, value in assess.thresholds.model_dump().items()
         if isinstance(value, int | float)
     }
 
 
-def missing_for(spec: CheckSpec, evidence: Evidence) -> str:
+def supplied(evidence: Evidence) -> dict[str, str]:
+    """Return why each supplied source is missing, or nothing where it is not."""
+    return {
+        INVENTORY_SOURCE: (
+            "" if evidence.inventory is not None else "No Unity Deploy inventory."
+        ),
+        TIERING_SOURCE: (
+            ""
+            if evidence.tiers is not None
+            else "The tiering dataset was not available."
+        ),
+    }
+
+
+def missing_for(
+    connection: sqlite3.Connection,
+    spec: CheckSpec,
+    evidence: Evidence,
+    assess: AssessConfig,
+) -> str:
     """Say why a check cannot be made at all, or return nothing.
 
     A source that is partial and names no gaps was cut short, and there is no
     telling what it left out.
     """
+    given = supplied(evidence)
     for source in spec.needs:
-        if source == INVENTORY_SOURCE:
-            if evidence.inventory is None:
-                return "No Unity Deploy inventory was supplied."
+        if source in given:
+            if given[source]:
+                return given[source]
             continue
         status = evidence.statuses.get(source)
         if status is None:
             return f"{source} was not collected."
-        if status.state == "collected" or (status.state == "partial" and status.gaps):
+        nothing_to_find = (
+            status.state == "unlicensed"
+            and assess.sources.sources[source].unlicensed_means_none
+        )
+        if (
+            status.state == "collected"
+            or nothing_to_find
+            or (status.state == "partial" and status.gaps)
+        ):
             continue
         return f"{source} is {status.state}. {status.detail}".strip()
+    if spec.requires:
+        control = select(
+            connection,
+            "SELECT value, detail FROM tenant_control WHERE name = :name",
+            {"name": spec.requires},
+        )
+        if not control or not control[0]["value"]:
+            return control[0]["detail"] if control else f"{spec.requires} is unknown."
     return ""
 
 
@@ -60,7 +98,7 @@ def gaps_for(spec: CheckSpec, statuses: Mapping[str, SourceStatus]) -> dict[str,
 
 def in_scope(connection: sqlite3.Connection, spec: CheckSpec) -> list[Row]:
     """Return the subjects a check applies to."""
-    if spec.gate == "tenant":
+    if not spec.scope:
         return [{"app_id": "", "object_id": "", "related": ""}]
     return select(
         connection,
@@ -72,11 +110,15 @@ def in_scope(connection: sqlite3.Connection, spec: CheckSpec) -> list[Row]:
     )
 
 
-def not_assessed(
-    connection: sqlite3.Connection, check_id: str, spec: CheckSpec, evidence: Evidence
+def blind_spots(
+    connection: sqlite3.Connection,
+    check_id: str,
+    spec: CheckSpec,
+    evidence: Evidence,
+    assess: AssessConfig,
 ) -> list[Row]:
-    """Return the subjects one check could not judge, and why."""
-    reason = missing_for(spec, evidence)
+    """Return the subjects one check could not see properly, and why."""
+    reason = missing_for(connection, spec, evidence, assess)
     gaps = gaps_for(spec, evidence.statuses)
     if not reason and not gaps:
         return []
@@ -102,10 +144,8 @@ def findings_of(
     check_id: str,
     spec: CheckSpec,
     assess: AssessConfig,
-    unseen: frozenset[str],
 ) -> list[Row]:
-    """Run one check, leaving out the subjects it could not see properly."""
-    rows = select(connection, spec.query, parameters(assess))
+    """Run one check."""
     return [
         {
             "check_id": check_id,
@@ -119,29 +159,30 @@ def findings_of(
             "action": " ".join(spec.action.split()),
             "evidence": ", ".join(spec.needs),
         }
-        for row in rows
-        if (row["app_id"] or "") not in unseen
+        for row in select(connection, spec.query, parameters(assess))
     ]
 
 
 def run_checks(
     connection: sqlite3.Connection, evidence: Evidence, assess: AssessConfig
 ) -> tuple[list[Row], list[Row]]:
-    """Run the whole catalogue. Return the findings and what was not assessed."""
+    """Run the whole catalogue. Return the findings and what was not assessed.
+
+    What a check found is true however much else it could not see, so it is
+    kept. A check for something missing is the exception: where it could not
+    look, everything seems to be missing, so it says nothing there.
+    """
     findings: list[Row] = []
     unjudged: list[Row] = []
     for check_id, spec in assess.checks.checks.items():
-        unseen = not_assessed(connection, check_id, spec, evidence)
-        unjudged.extend(unseen)
-        if missing_for(spec, evidence):
-            continue
-        findings.extend(
-            findings_of(
-                connection,
-                check_id,
-                spec,
-                assess,
-                frozenset(row["app_id"] for row in unseen),
-            )
-        )
+        blind = blind_spots(connection, check_id, spec, evidence, assess)
+        unseen = {row["app_id"] for row in blind}
+        found = [
+            row
+            for row in findings_of(connection, check_id, spec, assess)
+            if not (spec.absence and row["app_id"] in unseen)
+        ]
+        caught = {row["app_id"] for row in found}
+        findings.extend(found)
+        unjudged.extend(row for row in blind if row["app_id"] not in caught)
     return findings, unjudged

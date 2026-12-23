@@ -850,6 +850,9 @@ Examples:
   entrascope assess analyse                   judge the newest run, offline
   entrascope assess findings --app APP12540   what one application must change
   entrascope assess credentials --state expired
+  entrascope assess permissions --app APP12540
+  entrascope assess creators                  what can create an application
+  entrascope assess coverage --state uncovered
 
 Every command here only reads. See docs/steering/assessment.md for the
 identity it should run as.
@@ -3143,15 +3146,26 @@ def show_view(
     default=None,
     help="The Unity Deploy export. Without it, provenance is not assessed.",
 )
+@click.option(
+    "--tiering-dataset",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="A copy of the tiering dataset, for a machine that cannot download it.",
+)
 @click.pass_context
 @handled
-def assess_collect(context: click.Context, unity_inventory: Path | None) -> None:
+def assess_collect(
+    context: click.Context,
+    unity_inventory: Path | None,
+    tiering_dataset: Path | None,
+) -> None:
     """Read the tenant into a new run folder. Every request only reads.
 
     The folder maps the weaknesses of a tenant, so only you can open it.
     """
     from entrascope.assess.collect import collect_run
     from entrascope.assess.preflight import run_preflight
+    from entrascope.assess.tiering import load_dataset
     from entrascope.assess.unity import read_inventory
     from entrascope.config import load_assess_config
 
@@ -3173,7 +3187,12 @@ def assess_collect(context: click.Context, unity_inventory: Path | None) -> None
         else None
     )
     with working("Reading the tenant"):
-        folder, statuses = collect_run(config, found, inventory=inventory)
+        folder, statuses = collect_run(
+            config,
+            found,
+            inventory=inventory,
+            tiering=load_dataset(config, tiering_dataset),
+        )
     show(
         [item._asdict() for item in statuses],
         settings,
@@ -3269,6 +3288,95 @@ def assess_credentials(
         tenant,
         lambda rows: [
             row for row in about(rows, app) if state is None or row["state"] == state
+        ],
+    )
+
+
+@assess.command("permissions")
+@run_option
+@tenant_option
+@app_option
+@click.option("--tier", default=None, help="Only this tier: 0, 1, 2 or untiered.")
+@click.option("--form", default=None, help="Only forms holding this text.")
+@click.pass_context
+@handled
+def assess_permissions(
+    context: click.Context,
+    run: str,
+    tenant: str | None,
+    app: str | None,
+    tier: str | None,
+    form: str | None,
+) -> None:
+    """List every grant, one row each, and say how each one acts."""
+    from entrascope.assess.analyse import about
+
+    show_view(
+        context,
+        "permissions",
+        run,
+        tenant,
+        lambda rows: [
+            row
+            for row in about(rows, app)
+            if (tier is None or row["tier"] == tier)
+            and (form is None or form.lower() in row["form"])
+        ],
+    )
+
+
+@assess.command("creators")
+@run_option
+@tenant_option
+@app_option
+@click.pass_context
+@handled
+def assess_creators(
+    context: click.Context, run: str, tenant: str | None, app: str | None
+) -> None:
+    """List every identity that can create an application, and by which route."""
+    from entrascope.assess.analyse import about
+
+    show_view(context, "creators", run, tenant, lambda rows: about(rows, app))
+
+
+#: Coverage states that leave an application open to a sign in no policy checks.
+UNCOVERED = ("not covered", "excluded", "report only")
+
+
+@assess.command("coverage")
+@run_option
+@tenant_option
+@app_option
+@click.option(
+    "--state",
+    type=click.Choice(("covered", "uncovered", "not assessed", "not eligible")),
+    default=None,
+    help="Only this state. Uncovered means nothing is enforced.",
+)
+@click.pass_context
+@handled
+def assess_coverage(
+    context: click.Context,
+    run: str,
+    tenant: str | None,
+    app: str | None,
+    state: str | None,
+) -> None:
+    """List which Conditional Access policies target each application.
+
+    This says who a policy targets. It does not simulate a sign in.
+    """
+    from entrascope.assess.analyse import about
+
+    wanted = UNCOVERED if state == "uncovered" else (state,)
+    show_view(
+        context,
+        "coverage",
+        run,
+        tenant,
+        lambda rows: [
+            row for row in about(rows, app) if state is None or row["state"] in wanted
         ],
     )
 

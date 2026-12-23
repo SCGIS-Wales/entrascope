@@ -306,6 +306,7 @@ def collect_run(
     found: Preflight,
     *,
     inventory: tuple[dict[str, str], ...] | None = None,
+    tiering: bytes | None = None,
     now: datetime | None = None,
 ) -> tuple[Path, tuple[SourceStatus, ...]]:
     """Read everything into a new run folder. Return it, and each source's state.
@@ -329,6 +330,8 @@ def collect_run(
         store.write_raw(folder, name, replies, settings)
     if inventory is not None:
         store.write_json(folder / store.INVENTORY, inventory, settings)
+    if tiering is not None:
+        store.write_private(folder / store.TIERING, tiering, settings)
     statuses = tuple(
         status_of(name, replies, sources) for name, replies in answers.items()
     )

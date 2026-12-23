@@ -16,3 +16,12 @@ unused_grace_days: 30
 dormant_days: 90
 # Upper edges of the age bands in the credential register and the ledger.
 age_bands: [30, 90, 365]
+
+# Licence plans that let Conditional Access target a workload identity.
+workload_identity_plans: [AAD_WRKLDID_P1, AAD_WRKLDID_P2]
+
+# Policies that only work together, by a pattern for each member's name. An
+# application that one member applies to and another does not is a finding:
+#   policy_sets:
+#     standard: ['^CA001 .*block.*', '^CA002 .*compliant.*']
+policy_sets: {}

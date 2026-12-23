@@ -44,7 +44,8 @@ unity_inventory:
   tenant_id: tenantId
   company_app_id: applicationId
 
-# phase      the phase of the assessment that reads it
+# phase      the phase of the assessment that reads it. Phase 0 is the preflight
+#            alone, so nothing in it reaches a run folder
 # path       below the versioned root; {id} is filled from the set named in per
 # per        own_applications, holders, resources or people: one call for each
 # single     the answer is one object rather than a collection
@@ -58,7 +59,7 @@ sources:
     permission: Organization.Read.All
     canary: true
   subscribed_skus:
-    phase: 0
+    phase: 9
     path: /subscribedSkus
     permission: Organization.Read.All
     canary: true
@@ -272,6 +273,8 @@ sources:
     query: {$expand: principal}
     permission: RoleEligibilitySchedule.Read.Directory
     licence: P2
+    # Eligible assignments cannot exist in a tenant without the licence.
+    unlicensed_means_none: true
     canary: true
     columns: *role_holder
   memberships:

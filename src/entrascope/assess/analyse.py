@@ -10,7 +10,14 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from entrascope.assess import classify, ledger, lifecycle
+from entrascope.assess import (
+    classify,
+    coverage,
+    ledger,
+    lifecycle,
+    permissions,
+    powers,
+)
 from entrascope.assess.checks import run_checks
 from entrascope.assess.store import (
     Evidence,
@@ -51,6 +58,31 @@ def run_row(evidence: Evidence) -> Row:
     }
 
 
+def registration_controls(evidence: Evidence) -> list[Row]:
+    """Return the tenant settings that widen every delegated route."""
+    return [
+        row
+        for policy in evidence.of("authorization_policy")
+        for row in (
+            {
+                "name": "users may register applications",
+                "value": policy["may_create_apps"],
+                "detail": (
+                    "Every member user may register an application."
+                    if policy["may_create_apps"]
+                    else "Only a directory role may register an application."
+                ),
+            },
+            {
+                "name": "user consent policies",
+                "value": len(policy["consent_policies"] or []),
+                "detail": ", ".join(policy["consent_policies"] or [])
+                or "Users may consent to nothing.",
+            },
+        )
+    ]
+
+
 def build_tables(evidence: Evidence, config: Config, assess: AssessConfig) -> Tables:
     """Work out every fact the checks ask about."""
     tenant = text(evidence.manifest["tenant_id"])
@@ -60,17 +92,39 @@ def build_tables(evidence: Evidence, config: Config, assess: AssessConfig) -> Ta
         evidence.of("service_principals"), app_ids, tenant, config
     )
     subjects = classify.subjects(evidence, principals, tenant, config, assess)
+    owners = classify.owners(evidence, subjects)
+    directory = permissions.directory_of(evidence, principals, subjects, assess)
+    granted = permissions.permission_ledger(evidence, directory, config, assess)
+    controls = powers.edges(granted, owners, subjects)
+    known = [
+        *app_ids,
+        *(text(row[name]) for row in principals for name in ("app_id", "object_id")),
+    ]
     return {
         "run": [run_row(evidence)],
         "source_status": [item._asdict() for item in evidence.statuses.values()],
         "application": evidence.of("applications"),
         "service_principal": principals,
         "subject": subjects,
-        "owner": classify.owners(evidence, subjects),
+        "owner": owners,
+        "permission_grant": granted,
+        "role_exposed": permissions.exposed_roles(evidence, directory, assess),
+        "role_definition": powers.role_definitions(evidence, assess),
+        "power": powers.power_rows(granted, controls, assess),
+        "edge": controls,
+        "creation": powers.creations(evidence),
+        "approved": powers.approvals(assess),
+        "unmapped": powers.unmapped(evidence, assess),
+        "ca_policy": coverage.policy_rows(evidence, known),
+        "ca_coverage": coverage.coverage_rows(evidence, principals, subjects, assess),
         "credential": lifecycle.credentials(
             evidence, principals, subjects, now, config, assess
         ),
-        "tenant_control": lifecycle.controls(lifecycle.policy_limits(evidence, assess)),
+        "tenant_control": [
+            *lifecycle.controls(lifecycle.policy_limits(evidence, assess)),
+            *coverage.licence_control(evidence, assess),
+            *registration_controls(evidence),
+        ],
     }
 
 

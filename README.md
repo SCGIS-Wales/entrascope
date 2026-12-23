@@ -207,6 +207,9 @@ entrascope assess collect --unity-inventory ./unity-inventory.json
 entrascope assess analyse
 entrascope assess findings --app APP12540
 entrascope assess credentials --state expired
+entrascope assess permissions --app APP12540
+entrascope assess creators
+entrascope assess coverage --state uncovered
 ```
 
 Preflight says who you are signed in as, which licences the tenant has and
@@ -217,6 +220,13 @@ change something is refused.
 Collect reads the tenant into a folder under `~/.entra/assess` that only you
 can open. Everything after that answers from the folder and uses no network. A
 source that could not be read is reported as not assessed, never as passed.
+
+Permissions lists every grant on its own row and says how each one acts.
+Creators lists every identity that can create an application, whether directly,
+by giving itself the power, or by controlling something that has it. Coverage
+says which Conditional Access policies target each application. It does not
+simulate a sign in.
+
 [assessment.md](docs/steering/assessment.md) has
 the permissions and the design.
 

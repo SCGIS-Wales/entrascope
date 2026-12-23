@@ -29,6 +29,7 @@ log = get_logger(__name__)
 MANIFEST = "manifest.json"
 DATABASE = "run.db"
 INVENTORY = "unity-inventory.json"
+TIERING = "tiering.json"
 RAW = "raw"
 
 #: The word that means the newest run.
@@ -140,6 +141,111 @@ TABLES: dict[str, tuple[str, ...]] = {
         "issuer",
         "subject",
     ),
+    "permission_grant": (
+        "holder_id",
+        "holder_app_id",
+        "holder",
+        "holder_type",
+        "holder_class",
+        "company_app_id",
+        "provenance",
+        "form",
+        "acts_as",
+        "resource_id",
+        "resource_app_id",
+        "resource",
+        "resource_class",
+        "kind",
+        "permission_id",
+        "permission",
+        "description",
+        "resolved",
+        "enabled",
+        "consent_type",
+        "principal_id",
+        "principal",
+        "worst_user",
+        "scope",
+        "created",
+        "declared",
+        "tier",
+        "tier_source",
+        "level",
+        "powers",
+        "evidence",
+    ),
+    "role_exposed": (
+        "app_id",
+        "object_id",
+        "permission_id",
+        "kind",
+        "value",
+        "description",
+        "enabled",
+        "consent",
+        "level",
+        "in_convention",
+        "for_applications",
+        "for_users",
+        "user_consent",
+        "held_by_applications",
+        "held_by_users",
+        "held_by_groups",
+    ),
+    "role_definition": (
+        "role_id",
+        "display_name",
+        "built_in",
+        "actions",
+        "powers",
+    ),
+    "power": (
+        "identity_id",
+        "app_id",
+        "identity",
+        "identity_type",
+        "power",
+        "route",
+        "via",
+        "reach",
+        "direct",
+        "tenant_wide",
+        "acting_user",
+        "evidence",
+    ),
+    "edge": (
+        "source_id",
+        "source_app_id",
+        "source",
+        "source_type",
+        "target_app_id",
+        "kind",
+    ),
+    "creation": ("event_id", "activity", "at", "by_app_id", "by_id", "target_id"),
+    "approved": ("app_id", "kind", "power"),
+    "unmapped": ("name", "kind"),
+    "ca_policy": (
+        "policy_id",
+        "name",
+        "state",
+        "controls",
+        "users",
+        "conditions",
+        "targets",
+        "stale",
+    ),
+    "ca_coverage": (
+        "app_id",
+        "object_id",
+        "role",
+        "state",
+        "policies",
+        "controls",
+        "users",
+        "conditions",
+        "excluded_by",
+        "incomplete_sets",
+    ),
     "tenant_control": ("name", "value", "detail"),
     "finding": (
         "check_id",
@@ -167,6 +273,8 @@ class Evidence(NamedTuple):
     statuses: Mapping[str, SourceStatus]
     #: The Unity Deploy inventory, or nothing when none was supplied.
     inventory: tuple[Row, ...] | None
+    #: The tier of each Graph application permission, or nothing without it.
+    tiers: Mapping[str, str] | None
 
     def of(self, source: str) -> tuple[Row, ...]:
         """Return the rows of one source, which may have none."""
@@ -326,6 +434,17 @@ def read_raw(folder: Path, source: str, columns: Mapping[str, str]) -> tuple[Row
     )
 
 
+def read_tiers(folder: Path, assess: AssessConfig) -> dict[str, str] | None:
+    """Return the tier of each permission identifier, where a run has them."""
+    path = folder / TIERING
+    if not path.is_file():
+        return None
+    pinned = assess.tiers.dataset
+    return {
+        item[pinned.id]: str(item[pinned.tier]) for item in json.loads(path.read_text())
+    }
+
+
 def load_evidence(folder: Path, assess: AssessConfig) -> Evidence:
     """Read a run back from disk."""
     manifest = read_manifest(folder)
@@ -345,6 +464,7 @@ def load_evidence(folder: Path, assess: AssessConfig) -> Evidence:
         inventory=(
             tuple(json.loads(inventory.read_text())) if inventory.is_file() else None
         ),
+        tiers=read_tiers(folder, assess),
     )
 
 

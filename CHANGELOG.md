@@ -16,6 +16,10 @@ versioning.
   `entrascope assess analyse` judges it offline. `assess findings` says what
   each application must change and `assess credentials` lists every credential
   with its age and owners.
+- `entrascope assess permissions`, `assess creators` and `assess coverage`:
+  every grant with how it acts and its tier, every identity that can create an
+  application and by which route, and which Conditional Access policies target
+  each application.
 
 ### Changed
 - Python 3.15 is the minimum. An installation on Python 3.14 stays on the last

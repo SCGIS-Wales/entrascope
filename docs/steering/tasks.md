@@ -786,6 +786,7 @@ Phase 9  CI, PyPI, documentation
 Phase 10 Python 3.15 and FastMCP 4
 Phase 11 posture assessment foundations
 Phase 12 posture assessment inventory and credential lifecycle
+Phase 13 posture assessment permissions, powers and coverage
 ```
 
 Each row is one branch, one pull request, one set of green checks and one

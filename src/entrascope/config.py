@@ -645,6 +645,8 @@ class SourceSpec(_Frozen):
     canary: bool = False
     max_pages: int = 0
     ambiguous_when_empty: str = ""
+    #: Without the licence there can be nothing to find, so silence is an answer.
+    unlicensed_means_none: bool = False
     columns: dict[str, str] = {}
 
 
@@ -669,6 +671,76 @@ class Thresholds(_Frozen):
     unused_grace_days: int
     dormant_days: int
     age_bands: tuple[int, ...]
+    workload_identity_plans: tuple[str, ...]
+    policy_sets: dict[str, tuple[str, ...]]
+
+
+class TierDataset(_Frozen):
+    """The published tiering that collection downloads and checks."""
+
+    name: str
+    version: str
+    url: str
+    sha256: str
+    id: str
+    tier: str
+
+
+class BespokeLevels(_Frozen):
+    """The naming convention: which last segments mean which level."""
+
+    read: tuple[str, ...]
+    write: tuple[str, ...]
+    admin: tuple[str, ...]
+
+
+class LevelRules(_Frozen):
+    """How a name says what a permission lets its holder do."""
+
+    separators: str
+    ignored_suffixes: tuple[str, ...]
+    bespoke: BespokeLevels
+    microsoft: dict[str, str]
+
+
+class Approved(_Frozen):
+    """The identities Enterprise Security has accepted."""
+
+    tier_zero_holders: tuple[str, ...]
+    creators: dict[str, tuple[str, ...]]
+
+
+class Tiers(_Frozen):
+    """How a permission is tiered."""
+
+    dataset: TierDataset
+    microsoft_graph: str
+    retired_graph: str
+    curated: dict[str, dict[str, str]]
+    delegated_tier_zero: tuple[str, ...]
+    tier_zero_roles: tuple[str, ...]
+    levels: LevelRules
+    approved: Approved
+
+
+class PermissionPowers(_Frozen):
+    """What one permission confers, over the tenant and over what it owns."""
+
+    tenant: tuple[str, ...] = ()
+    owned: tuple[str, ...] = ()
+
+
+class Powers(_Frozen):
+    """What can be done to the identity system, and what confers it."""
+
+    powers: dict[str, str]
+    permissions: dict[str, PermissionPowers]
+    looks_like_a_power: str
+    reviewed: tuple[str, ...]
+    actions: dict[str, tuple[str, ...]]
+    tier_zero_powers: tuple[str, ...]
+    looks_like_a_power_action: str
+    reviewed_actions: tuple[str, ...]
 
 
 class ClassRules(_Frozen):
@@ -698,7 +770,12 @@ class CheckSpec(_Frozen):
     needs: tuple[str, ...]
     action: str
     query: str
+    #: The subjects it applies to. Empty means the tenant as a whole.
     scope: str = "s.assessed = 1"
+    #: It finds something missing, so it says nothing where a source is.
+    absence: bool = False
+    #: A tenant control without which the check cannot be made.
+    requires: str = ""
 
 
 class Checks(_Frozen):
@@ -706,6 +783,7 @@ class Checks(_Frozen):
 
     severities: dict[Gate, Literal["error", "warning", "note"]]
     score: dict[Gate, int]
+    delegated_blockers: tuple[str, ...]
     checks: dict[str, CheckSpec]
 
 
@@ -730,6 +808,8 @@ class AssessConfig(_Frozen):
 
     sources: AssessSources
     thresholds: Thresholds
+    tiers: Tiers
+    powers: Powers
     classes: ClassRules
     checks: Checks
     reports: Reports
@@ -1083,6 +1163,8 @@ ASSESS_DIRNAME = "assess"
 ASSESS_FILES = {
     "sources": "sources.yaml",
     "thresholds": "thresholds.yaml",
+    "tiers": "tiers.yaml",
+    "powers": "powers.yaml",
     "classes": "classes.yaml",
     "checks": "checks.yaml",
     "reports": "reports.yaml",

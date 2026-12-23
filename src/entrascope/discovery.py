@@ -42,18 +42,14 @@ def pluck(payload: Mapping[str, Any], path: str) -> Any:
 
     A key present verbatim wins over walking the path, because Microsoft Graph
     annotates a polymorphic collection with keys such as ``@odata.type`` that
-    hold a dot and are not paths at all.
+    hold a dot and are not paths at all. The same holds one level down, as in
+    ``principal.@odata.type``.
     """
     if path in payload:
         return payload[path]
-    current: Any = payload
-    for part in path.split("."):
-        if not isinstance(current, Mapping):
-            return None
-        current = current.get(part)
-        if current is None:
-            return None
-    return current
+    head, _, rest = path.partition(".")
+    inner = payload.get(head)
+    return pluck(inner, rest) if rest and isinstance(inner, Mapping) else None
 
 
 def strings(value: Any) -> tuple[str, ...]:

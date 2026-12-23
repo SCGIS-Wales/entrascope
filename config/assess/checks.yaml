@@ -21,6 +21,10 @@
 # needs    the sources the check rests on. Where one was not collected the
 #          check is reported as not assessed, never as passed.
 # scope    which subjects the check applies to, as a condition on subject.
+#          Empty means the tenant as a whole.
+# absence  it finds something missing, so it says nothing about a subject whose
+#          sources could not be read. Any other finding stands on what was seen.
+# requires a tenant control that has to hold before the check can be made.
 
 severities:
   hard: error
@@ -38,10 +42,15 @@ score:
   advisory: 5
   review: 5
 
+# Findings with an advisory gate that still stop a Trusted Peer from being
+# connected through a delegated permission.
+delegated_blockers: [CAC-01]
+
 checks:
   OWN-01:
     title: No accountable owner
     gate: hard
+    absence: true
     needs: [application_owners, service_principal_owners, users]
     action: Assign two accountable owners and record the AppID.
     query: |
@@ -67,6 +76,7 @@ checks:
   PRV-01:
     title: Claims to be deployed by Unity Deploy and is not
     gate: hard
+    absence: true
     needs: [applications, unity_inventory]
     scope: s.application_id <> ''
     action: Investigate where it came from, then adopt it or remove it.
@@ -115,6 +125,7 @@ checks:
   CRD-04:
     title: Credential with no recorded use
     gate: advisory
+    absence: true
     needs: [applications, service_principals, credential_activity]
     action: Remove the unused credential.
     query: |
@@ -152,6 +163,7 @@ checks:
   LIF-02:
     title: Every credential has expired
     gate: hard-consumer
+    absence: true
     needs: [applications, service_principals, federated_credentials]
     action: >-
       Confirm whether the application still acts as a client. If it does not,
@@ -206,3 +218,388 @@ checks:
       WHERE s.class = 'managed-identity'
       GROUP BY s.app_id, s.object_id
       HAVING SUM(c.state <> 'expired') = 0
+
+  PER-01:
+    title: Tier 0 permission or directory role without approval
+    gate: hard
+    needs: [app_role_assignments, delegated_grants, role_assignments, role_eligibility, role_definitions, memberships, tiering_dataset]
+    scope: s.service_principal_id <> ''
+    action: Remove it, or justify it to Enterprise Security.
+    query: |
+      SELECT g.holder_app_id AS app_id, g.holder_id AS object_id,
+             g.resource || ' ' || g.permission AS item,
+             'Holds ' || g.permission || ' on ' || g.resource || ' as a '
+             || g.form || '.' AS detail
+      FROM permission_grant g JOIN subject s ON s.app_id = g.holder_app_id
+      WHERE g.tier = '0' AND g.form IN ('application permission',
+              'directory role, active', 'directory role, eligible')
+        AND g.resource_class <> 'own-application'
+        AND NOT EXISTS (SELECT 1 FROM approved a WHERE a.app_id = g.holder_app_id
+                          AND a.kind = 'tier zero holder')
+      UNION
+      SELECT m.holder_app_id, m.holder_id, m.resource || ' ' || g.permission,
+             'Is in the group ' || m.resource || ', which holds '
+             || g.permission || '.'
+      FROM permission_grant m
+      JOIN permission_grant g ON g.holder_id = m.resource_id AND g.tier = '0'
+       AND g.form LIKE 'directory role%'
+      JOIN subject s ON s.app_id = m.holder_app_id
+      WHERE m.form = 'group membership'
+        AND NOT EXISTS (SELECT 1 FROM approved a WHERE a.app_id = m.holder_app_id
+                          AND a.kind = 'tier zero holder')
+  PER-02:
+    title: Permission that has no tier
+    gate: advisory
+    needs: [app_role_assignments, delegated_grants, tiering_dataset]
+    scope: s.service_principal_id <> ''
+    action: Review what it allows and give it a tier.
+    query: |
+      SELECT DISTINCT g.holder_app_id AS app_id, g.holder_id AS object_id,
+             g.resource || ' ' || g.permission AS item,
+             g.permission || ' on ' || g.resource || ' is untiered: '
+             || g.tier_source || '.' AS detail
+      FROM permission_grant g JOIN subject s ON s.app_id = g.holder_app_id
+      WHERE g.tier = 'untiered' AND g.form <> 'declared only'
+        AND (g.kind = 'Role' OR g.level <> 'read')
+  PER-03:
+    title: Tenant wide delegated grant above read
+    gate: hard
+    needs: [delegated_grants]
+    scope: s.service_principal_id <> ''
+    action: Narrow the grant or remove it.
+    query: |
+      SELECT DISTINCT g.holder_app_id AS app_id, g.holder_id AS object_id,
+             g.resource || ' ' || g.permission AS item,
+             'Any user of the client lends it ' || g.permission || ' on '
+             || g.resource || '.' AS detail
+      FROM permission_grant g JOIN subject s ON s.app_id = g.holder_app_id
+      WHERE g.form = 'delegated, tenant wide' AND g.level <> 'read'
+  PER-04:
+    title: Permission granted and not declared
+    gate: advisory
+    needs: [applications, app_role_assignments, delegated_grants]
+    scope: s.application_id <> ''
+    action: Declare it on the registration, or remove the grant.
+    query: |
+      SELECT DISTINCT g.holder_app_id AS app_id, g.holder_id AS object_id,
+             g.resource || ' ' || g.permission AS item,
+             g.permission || ' on ' || g.resource
+             || ' is granted and the registration does not ask for it.' AS detail
+      FROM permission_grant g JOIN subject s ON s.app_id = g.holder_app_id
+      WHERE g.declared = 'granted only' AND g.form IN ('application permission',
+              'delegated, tenant wide', 'delegated, one user')
+  PER-05:
+    title: Tier 0 permission declared and not granted
+    gate: advisory
+    needs: [applications, app_role_assignments, delegated_grants, tiering_dataset]
+    scope: s.application_id <> ''
+    action: Remove the request from the registration.
+    query: |
+      SELECT g.holder_app_id AS app_id, g.evidence AS object_id,
+             g.resource || ' ' || g.permission AS item,
+             'The registration asks for ' || g.permission || ' on ' || g.resource
+             || ', which is tier 0.' AS detail
+      FROM permission_grant g JOIN subject s ON s.app_id = g.holder_app_id
+      WHERE g.form = 'declared only' AND g.tier = '0'
+        AND g.resource_class <> 'own-application'
+  PER-06:
+    title: Delegated power that a tier 0 user can lend
+    gate: hard
+    needs: [delegated_grants, role_assignments, role_eligibility, role_definitions, app_role_assigned_to]
+    scope: s.service_principal_id <> ''
+    action: Narrow the scopes, or restrict who can use the client.
+    query: |
+      SELECT DISTINCT g.holder_app_id AS app_id, g.holder_id AS object_id,
+             g.resource || ' ' || g.permission AS item,
+             g.permission || ' can be used with the rights of '
+             || g.worst_user || '.' AS detail
+      FROM permission_grant g JOIN subject s ON s.app_id = g.holder_app_id
+      WHERE g.form LIKE 'delegated%' AND g.powers NOT IN ('', '[]')
+        AND g.worst_user <> ''
+  PER-07:
+    title: Grant on the retired Azure AD Graph
+    gate: advisory
+    needs: [app_role_assignments, delegated_grants]
+    scope: s.service_principal_id <> ''
+    action: Move to Microsoft Graph.
+    query: |
+      SELECT DISTINCT g.holder_app_id AS app_id, g.holder_id AS object_id,
+             g.permission AS item,
+             'Holds ' || g.permission || ' on Azure AD Graph, which is retired.' AS detail
+      FROM permission_grant g JOIN subject s ON s.app_id = g.holder_app_id
+      WHERE g.resource_app_id = :retired_graph AND g.form <> 'declared only'
+
+  ROL-01:
+    title: Role or scope outside the naming convention
+    gate: advisory
+    needs: [applications]
+    scope: s.application_id <> ''
+    action: Rename it, or map it to Read, Write or Admin.
+    query: |
+      SELECT r.app_id, r.object_id, r.permission_id AS item,
+             'The ' || LOWER(r.kind) || ' ' || r.value
+             || ' does not say Read, Write or Admin, so it counts as Admin.' AS detail
+      FROM role_exposed r WHERE r.in_convention = 0
+  ROL-02:
+    title: Role above read that applications and users can both hold
+    gate: advisory
+    needs: [applications]
+    scope: s.application_id <> ''
+    action: Split it into one role for each member type.
+    query: |
+      SELECT r.app_id, r.object_id, r.permission_id AS item,
+             r.value || ' can be held by applications and by users.' AS detail
+      FROM role_exposed r
+      WHERE r.for_applications = 1 AND r.for_users = 1 AND r.level <> 'read'
+  ROL-03:
+    title: Assignment to a role that is disabled or gone
+    gate: advisory
+    needs: [applications, service_principals, app_role_assigned_to]
+    scope: s.application_id <> ''
+    action: Remove the assignment.
+    query: |
+      SELECT g.resource_app_id AS app_id, g.resource_id AS object_id,
+             g.evidence AS item,
+             g.holder || ' is assigned ' || g.permission || ', which '
+             || CASE WHEN g.resolved = 0 THEN 'no longer exists.'
+                     ELSE 'is disabled.' END AS detail
+      FROM permission_grant g JOIN subject s ON s.app_id = g.resource_app_id
+      WHERE g.form IN ('application permission', 'app role assigned')
+        AND s.application_id <> ''
+        AND (g.resolved = 0 OR g.enabled = 0)
+  ROL-04:
+    title: Scope above read that users may consent to
+    gate: advisory
+    needs: [applications]
+    scope: s.application_id <> ''
+    action: Require admin consent.
+    query: |
+      SELECT r.app_id, r.object_id, r.permission_id AS item,
+             'Any user may consent to ' || r.value || '.' AS detail
+      FROM role_exposed r
+      WHERE r.user_consent = 1 AND r.enabled = 1 AND r.level <> 'read'
+
+  CRE-01:
+    title: Can create identities and is not an approved creator
+    gate: hard
+    needs: [app_role_assignments]
+    scope: s.service_principal_id <> ''
+    action: >-
+      Remove the permission, or have Enterprise Security approve the identity as
+      a creator.
+    query: |
+      SELECT DISTINCT p.app_id, p.identity_id AS object_id, p.via AS item,
+             p.via || ' creates applications or service principals.' AS detail
+      FROM power p
+      WHERE p.power = 'P1' AND p.route = 'application permission'
+        AND NOT EXISTS (SELECT 1 FROM approved a WHERE a.app_id = p.app_id
+                          AND a.kind = 'creator' AND a.power = 'P1')
+  CRE-02:
+    title: Can create an identity and empower it alone
+    gate: hard
+    needs: [app_role_assignments, role_assignments, role_eligibility, role_definitions, memberships]
+    scope: s.service_principal_id <> ''
+    action: >-
+      Expected only for the provisioner, whose approval has to name both powers.
+      Otherwise remove one of them.
+    query: |
+      SELECT p.app_id, p.identity_id AS object_id, '' AS item,
+             'Creates identities through ' || GROUP_CONCAT(DISTINCT p.via)
+             || ' and empowers them through ' || GROUP_CONCAT(DISTINCT q.via)
+             || '.' AS detail
+      FROM power p JOIN power q ON q.identity_id = p.identity_id
+       AND q.power IN ('P3', 'P4') AND q.direct = 1 AND q.route <> 'delegated scope'
+      WHERE p.power = 'P1' AND p.direct = 1 AND p.route <> 'delegated scope'
+        AND p.app_id <> ''
+        AND (NOT EXISTS (SELECT 1 FROM approved a WHERE a.app_id = p.app_id
+                           AND a.kind = 'creator' AND a.power = 'P1')
+             OR NOT EXISTS (SELECT 1 FROM approved a WHERE a.app_id = p.app_id
+                              AND a.kind = 'creator' AND a.power = q.power))
+      GROUP BY p.app_id, p.identity_id
+  CRE-03:
+    title: Service principal with a directory role that creates identities
+    gate: hard
+    needs: [role_assignments, role_eligibility, role_definitions, memberships]
+    scope: s.service_principal_id <> ''
+    action: >-
+      Replace the role with a narrower application permission, or remove it.
+    query: |
+      SELECT DISTINCT p.app_id, p.identity_id AS object_id, p.via AS item,
+             'The directory role ' || p.via || ' creates identities.' AS detail
+      FROM power p
+      WHERE p.power = 'P1' AND p.app_id <> ''
+        AND p.route IN ('directory role', 'eligible directory role', 'group')
+  CRE-04:
+    title: Can create identities through a delegated grant
+    gate: hard
+    needs: [delegated_grants]
+    scope: s.service_principal_id <> ''
+    action: Narrow the grant or remove it.
+    query: |
+      SELECT DISTINCT p.app_id, p.identity_id AS object_id,
+             p.via || ' ' || p.acting_user AS item,
+             p.via || CASE WHEN p.tenant_wide = 1
+                           THEN ' is granted for every user.'
+                           ELSE ' is granted for ' || p.acting_user || '.' END AS detail,
+             CASE WHEN p.tenant_wide = 1 THEN 'hard' ELSE 'advisory' END AS gate
+      FROM power p WHERE p.power = 'P1' AND p.route = 'delegated scope'
+  CRE-05:
+    title: Can give itself the power to create identities
+    gate: hard
+    needs: [app_role_assignments, role_assignments, role_eligibility, role_definitions, memberships]
+    scope: s.service_principal_id <> ''
+    action: Remove the permission, or justify it to Enterprise Security.
+    query: |
+      SELECT p.app_id, p.identity_id AS object_id, '' AS item,
+             'Holds ' || p.via || '.' AS detail
+      FROM power p
+      WHERE p.power = 'P1' AND p.route = 'indirect' AND p.app_id <> ''
+        AND NOT EXISTS (SELECT 1 FROM approved a WHERE a.app_id = p.app_id
+                          AND a.kind = 'creator' AND a.power IN ('P3', 'P4'))
+  CRE-06:
+    title: Possible power that nobody has classified
+    gate: review
+    needs: [service_principals, role_definitions]
+    scope: ""
+    action: The Identity team classifies it and updates powers.yaml.
+    query: |
+      SELECT '' AS app_id, '' AS object_id, u.name AS item,
+             'The ' || u.kind || ' ' || u.name
+             || ' looks like a power and is not in powers.yaml.' AS detail
+      FROM unmapped u
+  CRE-07:
+    title: Approved creator of identities the inventory does not know
+    gate: hard
+    absence: true
+    needs: [unity_inventory, owned_objects, creation_events]
+    scope: s.app_id IN (SELECT a.app_id FROM approved a WHERE a.kind = 'creator')
+    action: Investigate each object, then adopt it or remove it.
+    query: |
+      SELECT DISTINCT a.app_id, s.object_id, t.app_id AS item,
+             'It made or owns ' || t.display_name
+             || ', which the inventory does not know.' AS detail
+      FROM approved a
+      JOIN subject s ON s.app_id = a.app_id
+      JOIN subject t ON t.provenance IN ('legacy', 'claimed') AND t.app_id <> a.app_id
+      WHERE a.kind = 'creator'
+        AND (EXISTS (SELECT 1 FROM edge e WHERE e.source_app_id = a.app_id
+                       AND e.target_app_id = t.app_id)
+             OR EXISTS (SELECT 1 FROM creation c
+                        WHERE (c.by_app_id = a.app_id
+                               OR c.by_id = s.service_principal_id)
+                          AND c.target_id IN (t.application_id,
+                                              t.service_principal_id)))
+  CRE-08:
+    title: Custom directory role that contains a power
+    gate: advisory
+    needs: [role_definitions]
+    scope: ""
+    action: Review the role and who is assigned to it.
+    query: |
+      SELECT '' AS app_id, r.role_id AS object_id, '' AS item,
+             'The custom role ' || r.display_name || ' confers ' || r.powers
+             || '.' AS detail
+      FROM role_definition r
+      WHERE r.built_in = 0
+        AND (r.powers LIKE '%P1%' OR r.powers LIKE '%P2%' OR r.powers LIKE '%P3%')
+
+  CAC-01:
+    title: No enforced Conditional Access policy for the people who sign in
+    gate: advisory
+    absence: true
+    needs: [conditional_access_policies]
+    action: Add the application to the standard policy set.
+    query: |
+      SELECT c.app_id, c.object_id, '' AS item,
+             'Coverage for sign in is: ' || c.state || '.' AS detail
+      FROM ca_coverage c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 AND c.role = 'resource'
+        AND c.state IN ('not covered', 'excluded', 'report only')
+  CAC-02:
+    title: Excluded from a policy for every application
+    gate: advisory
+    needs: [conditional_access_policies]
+    action: Record the reason for the exclusion, or remove it.
+    query: |
+      SELECT c.app_id, c.object_id, c.role AS item,
+             'It is excluded, as a ' || c.role || ', by ' || c.excluded_by
+             || '.' AS detail
+      FROM ca_coverage c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 AND c.excluded_by NOT IN ('', '[]')
+  CAC-03:
+    title: Covered by report only policies alone
+    gate: advisory
+    needs: [conditional_access_policies]
+    action: Enforce one of them, or add the application to an enforced policy.
+    query: |
+      SELECT c.app_id, c.object_id, c.role AS item,
+             'Nothing is enforced. Reporting only: ' || c.policies || '.' AS detail
+      FROM ca_coverage c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 AND c.state = 'report only'
+  CAC-04:
+    title: Workload identity with access and no policy
+    gate: advisory
+    absence: true
+    needs: [conditional_access_policies, subscribed_skus]
+    requires: workload identity policies
+    scope: >-
+      s.app_id IN (SELECT c.app_id FROM ca_coverage c WHERE c.role = 'workload'
+      AND c.state <> 'not eligible')
+    action: Add a location or risk policy for the service principal.
+    query: |
+      SELECT c.app_id, c.object_id, '' AS item,
+             'Coverage as a workload identity is: ' || c.state || '.' AS detail,
+             CASE WHEN EXISTS (SELECT 1 FROM power p WHERE p.app_id = c.app_id
+                                 AND p.route <> 'delegated scope')
+                  THEN 'hard' ELSE 'advisory' END AS gate
+      FROM ca_coverage c
+      WHERE c.role = 'workload' AND c.state IN ('not covered', 'excluded', 'report only')
+        AND (EXISTS (SELECT 1 FROM power p WHERE p.app_id = c.app_id
+                       AND p.route <> 'delegated scope')
+             OR EXISTS (SELECT 1 FROM permission_grant g
+                        WHERE g.holder_app_id = c.app_id AND g.level <> 'read'
+                          AND g.form = 'application permission'))
+  CAC-05:
+    title: In only part of a policy set
+    gate: advisory
+    needs: [conditional_access_policies]
+    action: Complete the set.
+    query: |
+      SELECT c.app_id, c.object_id, c.role AS item,
+             'Some policies apply and others do not, in: '
+             || c.incomplete_sets || '.' AS detail
+      FROM ca_coverage c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 AND c.incomplete_sets NOT IN ('', '[]')
+  CAC-06:
+    title: Policy that names something not in this tenant
+    gate: note
+    absence: true
+    needs: [conditional_access_policies, applications, service_principals]
+    scope: ""
+    action: Remove the stale entry.
+    query: |
+      SELECT '' AS app_id, p.policy_id AS object_id, '' AS item,
+             p.name || ' names ' || p.stale || '.' AS detail
+      FROM ca_policy p WHERE p.stale NOT IN ('', '[]')
+
+  TEN-01:
+    title: Every member may register applications
+    gate: tenant
+    needs: [authorization_policy]
+    scope: ""
+    action: Restrict registration to holders of the Application Developer role.
+    query: |
+      SELECT '' AS app_id, '' AS object_id, '' AS item, t.detail
+      FROM tenant_control t
+      WHERE t.name = 'users may register applications' AND t.value = 1
+  TEN-02:
+    title: No licence for workload identity policies
+    gate: tenant
+    needs: [subscribed_skus]
+    scope: ""
+    action: >-
+      License Workload Identities Premium, or accept that CAC-04 is not assessed.
+    query: |
+      SELECT '' AS app_id, '' AS object_id, '' AS item, t.detail
+      FROM tenant_control t
+      WHERE t.name = 'workload identity policies' AND t.value = 0

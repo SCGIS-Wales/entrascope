@@ -1,0 +1,67 @@
+# How a permission is tiered, and who is allowed to hold the worst ones.
+
+# The published tiering of Microsoft Graph application permissions. It carries a
+# licence that does not allow it to ship inside this package, so collection
+# downloads this exact release, checks it against the digest and keeps a copy.
+# Without it every Graph application permission is untiered.
+dataset:
+  name: azure-tiering
+  version: 5.2.0
+  url: "https://raw.githubusercontent.com/emiliensocchi/azure-tiering/v5.2.0/Microsoft%20Graph%20application%20permissions/tiered-msgraph-app-permissions.json"
+  sha256: ee4a7325fc174c721f6b64236674b3c3c9ddc2ce5b92b141f4ea1534008ce9e2
+  id: id
+  tier: tier
+  name_field: assetName
+
+microsoft_graph: 00000003-0000-0000-c000-000000000000
+# Azure AD Graph, which is retired. Any grant on it is a finding.
+retired_graph: 00000002-0000-0000-c000-000000000000
+
+# Permissions on other Microsoft APIs. Only the full access roles are here to
+# start with. Anything absent is untiered and listed for review.
+curated:
+  # Exchange Online
+  00000002-0000-0ff1-ce00-000000000000:
+    full_access_as_app: "0"
+    Exchange.ManageAsApp: "0"
+  # SharePoint Online
+  00000003-0000-0ff1-ce00-000000000000:
+    Sites.FullControl.All: "0"
+    User.ReadWrite.All: "1"
+
+# Delegated scopes on Microsoft Graph that are tier 0 when granted for the whole
+# tenant although no application permission of the same name says so.
+delegated_tier_zero:
+  - Directory.AccessAsUser.All
+
+# Directory roles that are tier 0 for a reason other than the actions in
+# powers.yaml. A role holding one of those actions is tier 0 by itself.
+tier_zero_roles:
+  - 62e90394-69f5-4237-9190-012177145e10  # Global Administrator
+  - e8611ab8-c189-46e8-94e1-60213ab1f814  # Privileged Role Administrator
+  - 7be44c8a-adaf-4e2a-84d6-ab2649e08a13  # Privileged Authentication Administrator
+  - 8ac3fc64-6eca-42ea-9e69-59f4c7b60eb2  # Hybrid Identity Administrator
+  - e00e864a-17c5-4a4b-9c06-f5b95a8d5bd8  # Partner Tier2 Support
+
+# What a permission lets its holder do. A bespoke permission follows the naming
+# convention, so its last segment says. Anything outside the convention is
+# unmapped and treated as admin.
+levels:
+  separators: '[._:/-]'
+  ignored_suffixes: [all]
+  bespoke:
+    read: [read]
+    write: [write, readwrite]
+    admin: [admin]
+  # Microsoft's names, tried in this order. Anything else is write.
+  microsoft:
+    admin: '(?i).*(full_?control|full_access|accessasuser|manageasapp).*'
+    read: '(?i)(openid|profile|email|offline_access|(.*\.)?read(basic|write\.none)?(\..+)?)'
+
+# Application identifiers that Enterprise Security has accepted. An entry in
+# creators has to name every power it is accepted for:
+#   creators:
+#     <application id>: [P1, P3]
+approved:
+  tier_zero_holders: []
+  creators: {}
