@@ -221,8 +221,8 @@ entrascope assess decide --consumer APP12540 --producer APP02830 --permission do
 
 Preflight says who you are signed in as, which licences the tenant has and
 which sources can be read. Run it as a dedicated application holding only the
-read permissions it lists. An application that holds any permission able to
-change something is refused.
+[permissions below](#permissions-the-assessment-needs). An application that
+holds any permission able to change something is refused.
 
 Collect reads the tenant into a folder under `~/.entra/assess` that only you
 can open. Everything after that answers from the folder and uses no network. A
@@ -253,6 +253,61 @@ Anything unknown, ambiguous, stale or not assessed is denied. The rules are in
 
 [assessment.md](docs/steering/assessment.md) has
 the permissions and the design.
+
+#### Permissions the assessment needs
+
+Use a dedicated application registration that holds these Microsoft Graph
+permissions and nothing else. Add them as application permissions, not
+delegated ones. Every one only reads, and every one needs admin consent.
+
+| Permission | What it reads | Licence needed |
+| --- | --- | --- |
+| `Application.Read.All` | Applications, service principals, owners, credential dates and role assignments | None |
+| `DelegatedPermissionGrant.Read.All` | Delegated permission grants | None |
+| `RoleManagement.Read.Directory` | Directory roles and who holds them | None |
+| `RoleEligibilitySchedule.Read.Directory` | Eligible role assignments | Entra ID P2 |
+| `GroupMember.Read.All` | Groups that applications belong to | None |
+| `User.Read.All` | Whether an owner is disabled or a guest | None |
+| `Policy.Read.All` | Conditional Access, claims, token and app management policies | None |
+| `Policy.Read.PermissionGrant` | Consent policies | None |
+| `AuditLog.Read.All` | Sign in activity, and who created applications | Entra ID P1 for part of it |
+| `CustomSecAttributeAssignment.Read.All` | Governance attributes | None |
+| `IdentityRiskyServicePrincipal.Read.All` | Risky service principals | Workload Identities Premium |
+| `DirectoryRecommendations.Read.All` | Entra recommendations | None |
+| `Organization.Read.All` | Tenant details, domains and licences | None |
+
+Assign the Attribute Assignment Reader directory role to the application as
+well. Without it, Entra returns governance attributes as empty and does not
+refuse.
+
+Somebody who may consent to Microsoft Graph application permissions, such as a
+Privileged Role Administrator, grants them:
+
+```bash
+az ad app permission add --id <client-id> \
+  --api 00000003-0000-0000-c000-000000000000 \
+  --api-permissions \
+  9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30=Role \
+  81b4724a-58aa-41c1-8a55-84ef97466587=Role \
+  483bed4a-2ad3-4361-a73b-c83ccdbdc53c=Role \
+  ff278e11-4a33-4d0c-83d2-d01dc58929a5=Role \
+  98830695-27a2-44f7-8c18-0c3ebc9698f6=Role \
+  df021288-bdef-4463-88db-98f22de89214=Role \
+  246dd0d5-5bd0-4def-940b-0421030a5b68=Role \
+  9e640839-a198-48fb-8b9a-013fd6f6cbcd=Role \
+  b0afded3-3588-46d8-8b3d-9842eff778da=Role \
+  3b37c5a4-1226-493d-bec3-5d6c6b866f3f=Role \
+  607c7344-0eed-41e5-823a-9695ebe1b7b0=Role \
+  ae73097b-cb2a-4447-b064-5d80f6093921=Role \
+  498476ce-e0fe-48b0-b801-37ba7e2685c6=Role
+az ad app permission admin-consent --id <client-id>
+```
+
+A check whose permission is missing is reported as not assessed, never as
+passed. Without `Application.Read.All` the run stops. An application that holds
+any permission able to change something is refused, on any API, so do not reuse
+one that provisions. Signing in as yourself is accepted with a warning and is
+meant for development.
 
 ### Knowing where you stand
 
