@@ -7,6 +7,8 @@ versioning.
 
 ## [Unreleased]
 
+## [0.1.29](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.29) - 2026-12-23
+
 ### Fixed
 - This file lists what each release contains. Everything since 0.1.0 had stayed
   under Unreleased although every version was tagged and published. The release
