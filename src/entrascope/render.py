@@ -657,7 +657,10 @@ def render_checks(
 
 
 def show_checks(
-    results: Sequence[Any], config: Config, output: OutputFormat = "table"
+    results: Sequence[Any],
+    config: Config,
+    output: OutputFormat = "table",
+    title: str = "entrascope doctor",
 ) -> None:
     """Write the preflight report."""
     if output in ("json", "yaml"):
@@ -668,7 +671,7 @@ def show_checks(
         check_rows(results),
         config,
         output,
-        title="entrascope doctor",
+        title=title,
         summary=(
             f"{len(results)} checks, {failed} failed"
             if failed

@@ -1,4 +1,4 @@
-"""The five structural guards from docs/steering/tasks.md.
+"""The structural guards from docs/steering/tasks.md.
 
 These run as their own continuous integration check so that a breach is named
 on the pull request rather than buried in the wider test run.
@@ -206,6 +206,30 @@ def test_guard_field_mappings_live_in_configuration(path: Path) -> None:
         f"{path.name} reads Graph properties that belong in config/fields.yaml: "
         f"{offenders}"
     )
+
+
+#: The one module that may import the Graph SDK, and the one that may import it.
+SDK_MODULE = "graph_sdk.py"
+SDK_CALLER = "collect.py"
+
+
+@pytest.mark.parametrize("path", source_files(), ids=lambda p: p.name)
+def test_guard_the_graph_sdk_is_confined(path: Path) -> None:
+    """Guard eight: the SDK is imported in one module, called from one other.
+
+    It is asynchronous, class heavy and an optional extra. Kept behind one
+    door, nothing else has to know any of that.
+    """
+    source = path.read_text()
+    imports = imported_modules(ast.parse(source))
+    if path.name != SDK_MODULE:
+        assert not {"msgraph", "msgraph_core", "kiota_abstractions"} & imports, (
+            f"{path.name} imports the Graph SDK. Only {SDK_MODULE} may."
+        )
+    if path.name not in (SDK_MODULE, SDK_CALLER):
+        assert "graph_sdk" not in source, (
+            f"{path.name} calls {SDK_MODULE}. Only assess/{SDK_CALLER} may."
+        )
 
 
 def test_the_sanitiser_guard_catches_a_second_control_class() -> None:

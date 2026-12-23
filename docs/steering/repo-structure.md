@@ -19,6 +19,7 @@ entrascope/
       configuration.md
       credentials-and-security.md
       graph-and-monitor.md
+      assessment.md
       mcp-server.md
       testing-strategy.md
       release-and-publishing.md
@@ -32,6 +33,7 @@ entrascope/
     retry.yaml
     fields.yaml
     logging.yaml
+    assess/               # the policy of the posture assessment
     kql/
       signins_failures.kql
       audit_applicationmanagement.kql
@@ -47,6 +49,8 @@ entrascope/
       credentials.py    # credential file, permissions, authentication sources
       http.py           # the only module that imports requests
       graph.py          # Microsoft Graph calls
+      graph_sdk.py      # the only module that imports msgraph
+      assess/           # posture assessment, see assessment.md
       monitor.py        # Azure Monitor log queries
       discovery.py      # application and service principal projection
       logs.py           # log interrogation

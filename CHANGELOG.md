@@ -7,6 +7,12 @@ versioning.
 
 ## [Unreleased]
 
+### Added
+- `entrascope assess preflight`, the first step of the posture assessment. It
+  says who the assessment runs as, what the tenant is licensed for and which
+  sources can be read, and refuses an application identity that holds any
+  permission able to change something. It needs `entrascope[assess]`.
+
 ### Changed
 - Python 3.15 is the minimum. An installation on Python 3.14 stays on the last
   release that supports it.

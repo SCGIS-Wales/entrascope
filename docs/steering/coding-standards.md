@@ -69,7 +69,7 @@ it is marked.
 `mypy --strict` for types. Both run in continuous integration and in the
 pre-commit hooks. The build fails on any finding.
 
-## The five guards
+## The guards
 
 1. No endpoint, table name or documentation URL literal in `src/`.
 2. No class without a framework contract comment.

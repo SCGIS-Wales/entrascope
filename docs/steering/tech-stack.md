@@ -18,7 +18,14 @@ threaded build is not required and is not supported.
 | rich | table rendering |
 | pydantic | schema validation of configuration and of MCP tool output |
 
-Development adds pytest, pytest-cov, pytest-asyncio, pytest-timeout, responses,
+The `assess` extra adds two more, and nothing else in entrascope needs them:
+
+| Package | Purpose |
+| --- | --- |
+| msgraph-sdk | collection for the posture assessment, through `entrascope.graph_sdk` |
+| dnspython | whether the host in a redirect URI still resolves |
+
+Development adds respx, pytest, pytest-cov, pytest-asyncio, pytest-timeout, responses,
 ruff and mypy.
 
 ## Decisions and their justification
@@ -31,6 +38,17 @@ dependency that conflicts with the functional only rule and pulls a wide
 dependency tree. Direct HTTP keeps the code functional, keeps every endpoint in
 YAML, and makes mocking trivial. If generated models are ever wanted,
 msgraph-core may be added and documented as a framework contract exception.
+
+**The posture assessment is the exception.** `entrascope assess` is required to
+collect through the Graph SDK, so it does, in one module. `graph_sdk.py` is the
+only one that imports `msgraph`, `assess/collect.py` is the only one that calls
+it, and a guard enforces both. It hides the asynchronous SDK behind plain
+functions that return dictionaries.
+
+It reads raw JSON through the SDK's request adapter rather than through the
+typed models. A typed model dropped a value that REST returned, the beta
+sources would have needed a second SDK package, and evidence is worth keeping
+as it arrived. The diagnosis features stay on `graph.py` and requests.
 
 ### requests, not httpx
 
