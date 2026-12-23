@@ -24,6 +24,7 @@ from fastmcp import FastMCP
 from fastmcp.server.auth import RemoteAuthProvider
 from fastmcp.server.auth.providers.azure import AzureJWTVerifier
 from fastmcp.server.middleware.rate_limiting import RateLimitingMiddleware
+from fastmcp.utilities.authorization import AuthCheck, require_roles
 from pydantic import AnyHttpUrl
 from starlette.middleware import Middleware
 from starlette.middleware.cors import CORSMiddleware
@@ -37,6 +38,7 @@ from entrascope.mcp_tools import (
     INSTRUCTIONS,
     SERVER_NAME,
     credential_factory,
+    register_assess_tools,
     register_tools,
 )
 from entrascope.models import AuthSource, ConfigError, Credential, CredentialError
@@ -219,6 +221,20 @@ def build_auth(
     )
 
 
+def assessment_readers(config: Config) -> AuthCheck:
+    """Return the check that lets only holders of the app role see assessments.
+
+    A caller without the role is not shown the tools and cannot call them.
+    """
+    role = config.server.assess.required_role
+    if not role:
+        raise ConfigError(
+            "The assessment tools are on and no app role guards them. Set "
+            "assess.required_role in config/server.yaml."
+        )
+    return require_roles(role, extract=lambda claims: claims.get("roles") or [])
+
+
 def rate_limit_middleware(config: Config) -> RateLimitingMiddleware | None:
     """Build the per client rate limiting middleware, or None when it is off."""
     settings = config.server.rate_limit
@@ -302,6 +318,8 @@ def build_server(
     if limiter is not None:
         server.add_middleware(limiter)
     register_tools(server, settings, credential_factory(settings, requested), requested)
+    if settings.server.assess.enabled:
+        register_assess_tools(server, settings, assessment_readers(settings))
     register_health(server, settings)
     log.info(
         "remote server ready",

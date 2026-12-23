@@ -15,7 +15,7 @@ from uuid import NAMESPACE_DNS, uuid5
 
 import pytest
 
-from entrascope.assess import collect
+from entrascope.assess import collect, surface
 from entrascope.assess.preflight import Preflight
 from entrascope.config import Config
 from entrascope.models import AuthContext, GraphRead, GraphReply
@@ -455,6 +455,66 @@ def add_policies(answers: dict[str, list[Payload]]) -> None:
                 row["replyUrls"] = ["https://app.example.invalid/callback"]
 
 
+def add_surface(answers: dict[str, list[Payload]]) -> None:
+    """Add one application that is wrong in every way it can be reached."""
+    answers["/applications"].append(
+        registration(
+            "exposed",
+            signInAudience="AzureADMultipleOrgs",
+            identifierUris=[
+                f"api://{app_id('exposed')}",
+                "https://api.example.invalid/x",
+                "https://elsewhere.test/x",
+            ],
+            isFallbackPublicClient=True,
+            appRoles=[offered("things.read")],
+            api={},
+            web={
+                "redirectUris": [
+                    "https://*.example.invalid/back",
+                    "http://app.example.invalid/back",
+                    "http://localhost:8080/back",
+                    "https://gone.example.invalid/back",
+                    "https://app.example.invalid/back",
+                ],
+                "implicitGrantSettings": {"enableAccessTokenIssuance": True},
+            },
+        )
+    )
+    answers["/servicePrincipals"].append(
+        principal("exposed", appRoleAssignmentRequired=False)
+    )
+    answers[f"/applications/{app_object('exposed')}/owners"] = [user_owner("ada")]
+    answers["/organization"][0]["verifiedDomains"] = [{"name": "example.invalid"}]
+    answers["/identityProtection/riskyServicePrincipals"] = [
+        {
+            "id": sp_object("exposed"),
+            "appId": app_id("exposed"),
+            "riskState": "atRisk",
+            "riskLevel": "high",
+        }
+    ]
+    answers["/reports/servicePrincipalSignInActivities"] = [
+        {
+            "appId": row["appId"],
+            "lastSignInActivity": {
+                "lastSignInDateTime": days(
+                    -200 if row["displayName"] == "legacy" else -1
+                )
+            },
+        }
+        for row in answers["/servicePrincipals"]
+        if row["displayName"] != "exposed"
+    ]
+
+
+def resolver(host: str) -> str:
+    """Stand in for the name service."""
+    return {"gone.example.invalid": "missing", "slow.example.invalid": "unknown"}.get(
+        host, "resolves"
+    )
+
+
 def graph() -> dict[str, list[Payload]]:
     """Return what the made up tenant answers, by path."""
     signing = {"customKeyIdentifier": "c2FtbA==", "usage": "Sign", "type": "X509"}
@@ -572,6 +632,7 @@ def graph() -> dict[str, list[Payload]]:
         answers[f"/users/{ident(name)}"] = [item]
     add_permissions(answers)
     add_policies(answers)
+    add_surface(answers)
     return answers
 
 
@@ -640,6 +701,7 @@ def collected(
     """Collect the made up tenant into a run folder under a home directory."""
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(collect, "fetch", fetcher(answers or graph(), refused or {}))
+    monkeypatch.setattr(surface, "look_up", resolver)
     folder, _ = collect.collect_run(
         config,
         preflight(),

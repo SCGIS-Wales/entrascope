@@ -116,6 +116,35 @@ a power and is not in the map is raised for review as CRE-06.
 thing signed in to and as the thing that signs in. It is a static reading, not
 a simulation. A filter rule it does not understand gives not assessed.
 
+## Surface and usage
+
+The hosts in redirect addresses are looked up while a run is collected, by the
+name service of that machine, and the answers are kept with the run. An
+internal name looked up from outside looks missing, so collect from a machine
+that can resolve what your applications use.
+
+## Posture and decision
+
+| Posture | Means |
+| --- | --- |
+| Managed | The Unity Deploy inventory knows it |
+| Trusted Peer | Nothing hard failed, everything hard was assessed, and the score is high enough |
+| Conditional | A hard check for one kind of pairing failed, one could not be made, or the score is low |
+| Untrusted | A hard check failed |
+| Out of scope | A class that is not judged as a peer |
+
+`highest_level` in `classes.yaml` says how far each posture may go. The weaker
+party decides. An open hard finding denies a managed application too. PRO-01 is
+the one hard check whose absence refuses nobody, because most tenants do not
+have the licence for it. It is still reported as not assessed.
+
+## Tools
+
+The assessment tools answer from stored runs and need no credential. The local
+server always has them. The remote server has them only when `assess.enabled`
+is set in `server.yaml`, and then only a caller whose token carries the app
+role named there can see or call them.
+
 ## The ledger
 
 `ledger.db` sits beside the runs of a tenant and records what each run

@@ -11,12 +11,22 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
-from typing import Any, cast
+from pathlib import Path
+from typing import Any, Literal, cast
 
 from azure.core.credentials import TokenCredential
 from fastmcp import FastMCP
+from fastmcp.utilities.authorization import AuthCheck
 
-from entrascope.config import Config, read_text_file
+from entrascope.assess.analyse import (
+    application_report,
+    coverage_where,
+    rows_where,
+    summary,
+)
+from entrascope.assess.decision import decide
+from entrascope.assess.store import LATEST, find_run
+from entrascope.config import Config, load_assess_config, read_text_file
 from entrascope.credentials import resolve_auth
 from entrascope.discovery import (
     discover_applications,
@@ -516,6 +526,143 @@ def register_tools(
     return server
 
 
+def register_assess_tools(
+    server: FastMCP, config: Config, auth: AuthCheck | None = None
+) -> FastMCP:
+    """Register the tools that answer from the runs stored on this machine.
+
+    They ask Microsoft Graph nothing and need no credential. The remote server
+    passes a check on the caller, because the answers map weaknesses.
+    """
+
+    def folder(run: str, tenant: str | None) -> Path:
+        settings = load_assess_config(config).sources.collection
+        return find_run(settings, run, tenant)
+
+    @server.tool(
+        name="assess_summary",
+        auth=auth,
+        description=(
+            "Summarise the newest stored posture assessment: applications by "
+            "class and posture, findings by check, what changed since the run "
+            "before, and which sources could not be read. Read this first, "
+            "because a source that could not be read leaves gaps everywhere "
+            "else, and a gap is never a pass."
+        ),
+    )
+    def assess_summary(run: str = LATEST, tenant: str | None = None) -> dict[str, Any]:
+        return dict(payload(summary(folder(run, tenant), config), config))
+
+    @server.tool(
+        name="assess_application",
+        auth=auth,
+        description=(
+            "Report on one application from a stored assessment: its posture, "
+            "every finding with its action, and every check that could not be "
+            "made. Name it by display name, application ID, object ID or AppID."
+        ),
+    )
+    def assess_application(
+        app: str, run: str = LATEST, tenant: str | None = None
+    ) -> dict[str, Any]:
+        found = application_report(folder(run, tenant), config, app)
+        return dict(payload(found, config))
+
+    @server.tool(
+        name="assess_permissions",
+        auth=auth,
+        description=(
+            "List the grants in a stored assessment, one row each, with how "
+            "each one acts and its tier. Returns at most limit rows, so name an "
+            "application or a tier to see all of a part."
+        ),
+    )
+    def assess_permissions(
+        app: str | None = None,
+        tier: str | None = None,
+        limit: int = 200,
+        run: str = LATEST,
+        tenant: str | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = rows_where(folder(run, tenant), config, "permissions", app, tier=tier)
+        return list(payload(rows[: max(0, limit)], config))
+
+    @server.tool(
+        name="assess_creators",
+        auth=auth,
+        description=(
+            "List every identity that can create an application or a service "
+            "principal, by which route, and whether it is approved to."
+        ),
+    )
+    def assess_creators(
+        app: str | None = None, run: str = LATEST, tenant: str | None = None
+    ) -> list[dict[str, Any]]:
+        rows = rows_where(folder(run, tenant), config, "creators", app)
+        return list(payload(rows, config))
+
+    @server.tool(
+        name="assess_credentials",
+        auth=auth,
+        description=(
+            "List credentials from a stored assessment, longest expired first. "
+            "State is active, expiring, expired or unknown. Returns at most "
+            "limit rows. No secret value is ever stored."
+        ),
+    )
+    def assess_credentials(
+        app: str | None = None,
+        state: str | None = None,
+        limit: int = 200,
+        run: str = LATEST,
+        tenant: str | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = rows_where(folder(run, tenant), config, "credentials", app, state=state)
+        return list(payload(rows[: max(0, limit)], config))
+
+    @server.tool(
+        name="assess_coverage",
+        auth=auth,
+        description=(
+            "List which Conditional Access policies target each application. "
+            "State uncovered means nothing is enforced. This is a reading of "
+            "the policies, not a simulated sign in."
+        ),
+    )
+    def assess_coverage(
+        app: str | None = None,
+        state: str | None = None,
+        run: str = LATEST,
+        tenant: str | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = coverage_where(folder(run, tenant), config, app, state)
+        return list(payload(rows, config))
+
+    @server.tool(
+        name="assess_decision",
+        auth=auth,
+        description=(
+            "Say whether one application may be granted a role or a scope on "
+            "another, with every reason against it. Anything unknown, stale or "
+            "not assessed is denied. It only answers. It grants nothing."
+        ),
+    )
+    def assess_decision(
+        consumer: str,
+        producer: str,
+        permission: str,
+        kind: Literal["role", "scope"] = "role",
+        run: str = LATEST,
+        tenant: str | None = None,
+    ) -> dict[str, Any]:
+        found = decide(
+            folder(run, tenant), config, consumer, producer, permission, kind
+        )
+        return dict(payload(found, config))
+
+    return server
+
+
 #: Which tool answers which command, so that the two surfaces cannot drift
 #: apart in what they can do. A test walks the command line and checks that
 #: every command below serve appears here.
@@ -537,6 +684,12 @@ COMMAND_TOOLS: dict[str, str] = {
     "errors search": "list_error_codes",
     "config path": "configuration",
     "config show": "configuration",
+    "assess findings": "assess_application",
+    "assess credentials": "assess_credentials",
+    "assess permissions": "assess_permissions",
+    "assess creators": "assess_creators",
+    "assess coverage": "assess_coverage",
+    "assess decide": "assess_decision",
 }
 
 #: Commands deliberately absent from the tool surface, and why. An assistant
@@ -554,11 +707,9 @@ NOT_EXPOSED: dict[str, str] = {
         "this machine. The tools only ever read what is stored."
     ),
     "assess analyse": "Writes to this machine. The tools read the result.",
-    "assess findings": "Covered by the assessment tools once a run is stored.",
-    "assess credentials": "Covered by the assessment tools once a run is stored.",
-    "assess permissions": "Covered by the assessment tools once a run is stored.",
-    "assess creators": "Covered by the assessment tools once a run is stored.",
-    "assess coverage": "Covered by the assessment tools once a run is stored.",
+    "assess report": (
+        "Writes files to the machine. The assessment tools give the same rows."
+    ),
     "attempt": (
         "Opens a browser and waits for a person to sign in to it. There is "
         "nobody at a keyboard on this surface, so the flow could only ever "
@@ -600,7 +751,21 @@ def tool_names() -> tuple[str, ...]:
         "explain_error",
         "list_error_codes",
         "sign_in_kinds",
+        *ASSESS_TOOLS,
     )
+
+
+#: The tools that answer from stored assessments. The remote server leaves them
+#: out unless config/server.yaml turns them on.
+ASSESS_TOOLS = (
+    "assess_summary",
+    "assess_application",
+    "assess_permissions",
+    "assess_creators",
+    "assess_credentials",
+    "assess_coverage",
+    "assess_decision",
+)
 
 
 def validate_kind(kind: str, config: Config) -> Sequence[str]:

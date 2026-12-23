@@ -454,8 +454,17 @@ class ServerEnvironment(_Frozen):
     base_url: str
 
 
+class AssessSurface(_Frozen):
+    """Whether the remote server answers from stored assessments, and for whom."""
+
+    enabled: bool = False
+    required_role: str = ""
+
+
 class Server(_Frozen):
     transport: TransportSettings
+    #: Off where a file written before this existed says nothing about it.
+    assess: AssessSurface = AssessSurface()
     health_path: str
     cors: CorsSettings
     rate_limit: RateLimitSettings
@@ -670,6 +679,7 @@ class Thresholds(_Frozen):
     max_certificate_days: int
     unused_grace_days: int
     dormant_days: int
+    decision_max_age_days: int
     age_bands: tuple[int, ...]
     workload_identity_plans: tuple[str, ...]
     policy_sets: dict[str, tuple[str, ...]]
@@ -748,12 +758,19 @@ class ClassRules(_Frozen):
 
     unity_unique_name: str
     assessed_classes: tuple[str, ...]
+    #: The score below which nothing is a Trusted Peer.
+    trusted_score: int
+    #: The highest level each posture may take part in. Absent means none.
+    highest_level: dict[str, Literal["none", "read", "write", "admin"]]
+    #: Applications whose owner has shown that the API validates tokens.
+    token_validation_proven: tuple[str, ...]
 
 
 Gate = Literal[
     "hard",
     "hard-peer",
     "hard-consumer",
+    "hard-producer",
     "hard-delegated",
     "advisory",
     "review",
@@ -776,6 +793,8 @@ class CheckSpec(_Frozen):
     absence: bool = False
     #: A tenant control without which the check cannot be made.
     requires: str = ""
+    #: Whether not having made it is a reason to refuse a grant.
+    blocks_unseen: bool = True
 
 
 class Checks(_Frozen):
@@ -797,9 +816,25 @@ class ViewSpec(_Frozen):
     query: str
 
 
+class DocumentSpec(_Frozen):
+    """One register, written from one view."""
+
+    view: str
+    formats: tuple[Literal["csv", "markdown"], ...]
+
+
+class SummarySection(_Frozen):
+    """One table in the summary."""
+
+    title: str
+    query: str
+
+
 class Reports(_Frozen):
     """What each view and register shows."""
 
+    documents: dict[str, DocumentSpec]
+    summary: tuple[SummarySection, ...]
     views: dict[str, ViewSpec]
 
 
@@ -1199,6 +1234,22 @@ def load_assess_config(config: Config) -> AssessConfig:
     pay for the policy of a feature it is not using.
     """
     return _load_assess(config.root, config.defaults_root)
+
+
+def assess_policy_files(config: Config) -> dict[str, bytes]:
+    """Return the assessment policy in force, as the files it came from.
+
+    A shipped default and an engineer's own copy of the same file are both
+    kept, because the answer came from one layered over the other.
+    """
+    layers = {"defaults": config.defaults_root, "own": config.root}
+    return {
+        f"{layer}/{name}": path.read_bytes()
+        for layer, root in layers.items()
+        if root is not None
+        for name in ASSESS_FILES.values()
+        if (path := root / ASSESS_DIRNAME / name).is_file()
+    }
 
 
 def clear_cache() -> None:

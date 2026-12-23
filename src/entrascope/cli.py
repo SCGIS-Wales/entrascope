@@ -20,7 +20,7 @@ from functools import wraps
 from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Any, NoReturn, cast
+from typing import Any, Literal, NoReturn, cast
 
 import click
 
@@ -853,6 +853,9 @@ Examples:
   entrascope assess permissions --app APP12540
   entrascope assess creators                  what can create an application
   entrascope assess coverage --state uncovered
+  entrascope assess report --out ./reports    registers, sheets and evidence
+  entrascope assess decide --consumer APP12540 --producer APP02830 \\
+    --permission documents.read --type role
 
 Every command here only reads. See docs/steering/assessment.md for the
 identity it should run as.
@@ -3340,10 +3343,6 @@ def assess_creators(
     show_view(context, "creators", run, tenant, lambda rows: about(rows, app))
 
 
-#: Coverage states that leave an application open to a sign in no policy checks.
-UNCOVERED = ("not covered", "excluded", "report only")
-
-
 @assess.command("coverage")
 @run_option
 @tenant_option
@@ -3367,7 +3366,7 @@ def assess_coverage(
 
     This says who a policy targets. It does not simulate a sign in.
     """
-    from entrascope.assess.analyse import about
+    from entrascope.assess.analyse import UNCOVERED, about
 
     wanted = UNCOVERED if state == "uncovered" else (state,)
     show_view(
@@ -3379,6 +3378,90 @@ def assess_coverage(
             row for row in about(rows, app) if state is None or row["state"] in wanted
         ],
     )
+
+
+@assess.command("report")
+@run_option
+@tenant_option
+@click.option(
+    "--out",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=Path("reports"),
+    show_default=True,
+    help="Where to write. Each run gets its own folder inside it.",
+)
+@click.pass_context
+@handled
+def assess_report(
+    context: click.Context, run: str, tenant: str | None, out: Path
+) -> None:
+    """Write the registers, action sheets, summary and evidence pack.
+
+    The files map the weaknesses of a tenant, so only you can open them. Keep
+    them out of source control.
+    """
+    from entrascope.assess.reports import file_rows, write_reports
+
+    settings = settings_of(context)
+    config: Config = settings["config"]
+    folder = run_folder(config, run, tenant)
+    with working("Writing the reports"):
+        written = write_reports(folder, config, out)
+    show(file_rows(written), settings, f"Run {folder.name}", ("file", "bytes"), "files")
+
+
+@assess.command("decide")
+@run_option
+@tenant_option
+@click.option("--consumer", required=True, help="The application that would call.")
+@click.option("--producer", required=True, help="The application it would call.")
+@click.option(
+    "--permission", required=True, help="The role or scope, by its exact value."
+)
+@click.option(
+    "--type",
+    "kind",
+    type=click.Choice(("role", "scope")),
+    default="role",
+    show_default=True,
+    help="An application role, or a delegated scope.",
+)
+@click.pass_context
+@handled
+def assess_decide(
+    context: click.Context,
+    run: str,
+    tenant: str | None,
+    consumer: str,
+    producer: str,
+    permission: str,
+    kind: Literal["role", "scope"],
+) -> None:
+    """Say whether one application may be granted a permission on another.
+
+    Exits with 0 to allow and 1 to deny. Anything unknown, ambiguous, stale or
+    not assessed is denied, and nothing is ever granted from here.
+    """
+    from entrascope.assess.decision import decide
+
+    settings = settings_of(context)
+    config: Config = settings["config"]
+    found = decide(
+        run_folder(config, run, tenant), config, consumer, producer, permission, kind
+    )
+    if settings.get("output", "table") in ("table", "plain"):
+        show(
+            found["reasons"]
+            or [{"rule": found["rule"], "detail": "Nothing stands in the way."}],
+            settings,
+            f"{found['decision'].capitalize()}: {found['permission']['value']}",
+            ("rule", "detail", "action"),
+            "reasons",
+        )
+    else:
+        show_yaml(found, config, settings["output"])
+    if found["decision"] != "allow":
+        raise SystemExit(EXIT_CHECKS_FAILED)
 
 
 @cli.group(cls=GuidedGroup, epilog=SERVE_EPILOG, invoke_without_command=True)

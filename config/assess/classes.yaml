@@ -10,3 +10,18 @@ assessed_classes:
   - own-registration-without-service-principal
   - third-party
   - unknown
+
+# Below this score an application is Conditional however few checks it fails.
+trusted_score: 70
+
+# The highest level of permission each posture may take part in, as the consumer
+# or as the producer. The weaker party decides. A posture left out takes part in
+# nothing. Raising Conditional to read lets the gates that apply to one kind of
+# grant decide those grants on their own.
+highest_level:
+  Managed: admin
+  Trusted Peer: write
+
+# Application identifiers of producers whose owner has given evidence that the
+# API checks the audience and the roles in a token. Graph cannot show it.
+token_validation_proven: []

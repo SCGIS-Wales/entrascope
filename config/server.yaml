@@ -53,6 +53,14 @@ authorisation:
   resource_name: entrascope
   resource_documentation: https://github.com/SCGIS-Wales/entrascope
 
+# The posture assessment tools answer from the runs stored on this machine.
+# Their answers map the weaknesses of a tenant, so they are off until somebody
+# turns them on, and then only a caller with this app role can see them. Define
+# the role on the application this server is registered as.
+assess:
+  enabled: false
+  required_role: Assessment.Read
+
 protocol:
   # Asserted at startup and in a test, so that a dependency bump which changes
   # the negotiated revision fails the build rather than changing behaviour.

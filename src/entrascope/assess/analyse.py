@@ -17,8 +17,10 @@ from entrascope.assess import (
     lifecycle,
     permissions,
     powers,
+    surface,
 )
 from entrascope.assess.checks import run_checks
+from entrascope.assess.decision import postures
 from entrascope.assess.store import (
     Evidence,
     Row,
@@ -27,10 +29,12 @@ from entrascope.assess.store import (
     new_database,
     open_run,
     select,
+    table_rows,
 )
 from entrascope.config import AssessConfig, Config, load_assess_config
 from entrascope.discovery import text
 from entrascope.logger import get_logger
+from entrascope.models import ConfigError
 
 log = get_logger(__name__)
 
@@ -117,6 +121,11 @@ def build_tables(evidence: Evidence, config: Config, assess: AssessConfig) -> Ta
         "unmapped": powers.unmapped(evidence, assess),
         "ca_policy": coverage.policy_rows(evidence, known),
         "ca_coverage": coverage.coverage_rows(evidence, principals, subjects, assess),
+        "surface": surface.surface_rows(evidence, subjects, assess),
+        "redirect": surface.redirect_rows(evidence, subjects),
+        "usage": surface.usage_rows(evidence, subjects, now),
+        "protection": surface.protection_rows(evidence, subjects),
+        "recommendation": evidence.of("recommendations"),
         "credential": lifecycle.credentials(
             evidence, principals, subjects, now, config, assess
         ),
@@ -140,6 +149,8 @@ def analyse_run(folder: Path, config: Config) -> dict[str, Any]:
         findings, unjudged = run_checks(connection, evidence, assess)
         insert(connection, "finding", findings, tenant, run_id)
         insert(connection, "not_assessed", unjudged, tenant, run_id)
+        placed = postures(table_rows(connection, "subject"), findings, unjudged, assess)
+        insert(connection, "posture", placed, tenant, run_id)
     ledger.record(
         folder.parent,
         run_id,
@@ -179,6 +190,7 @@ def summary(folder: Path, config: Config) -> dict[str, Any]:
             }
             for name, table, column in (
                 ("classes", "subject", "class"),
+                ("postures", "posture", "posture"),
                 ("credentials", "credential", "state"),
                 ("findings", "finding", "check_id"),
                 ("not_assessed", "not_assessed", "check_id"),
@@ -205,6 +217,60 @@ def view(folder: Path, config: Config, name: str) -> list[Row]:
     spec = load_assess_config(config).reports.views[name]
     with open_run(folder) as connection:
         return select(connection, spec.query)
+
+
+def rows_where(
+    folder: Path,
+    config: Config,
+    name: str,
+    app: str | None = None,
+    **wanted: str | None,
+) -> list[Row]:
+    """Return the rows of a view about one application and with these values."""
+    chosen = {column: value for column, value in wanted.items() if value is not None}
+    return [
+        row
+        for row in about(view(folder, config, name), app)
+        if all(text(row[column]) == value for column, value in chosen.items())
+    ]
+
+
+#: Coverage states that leave an application open to a sign in no policy checks.
+UNCOVERED = ("not covered", "excluded", "report only")
+
+
+def coverage_where(
+    folder: Path, config: Config, app: str | None, state: str | None
+) -> list[Row]:
+    """Return coverage, where uncovered means that nothing is enforced."""
+    if state != "uncovered":
+        return rows_where(folder, config, "coverage", app, state=state)
+    return [
+        row
+        for row in rows_where(folder, config, "coverage", app)
+        if row["state"] in UNCOVERED
+    ]
+
+
+def application_report(folder: Path, config: Config, app: str) -> dict[str, Any]:
+    """Return what a run says about one application, gaps included."""
+    placed = rows_where(folder, config, "register", app)
+    if not placed:
+        raise ConfigError(f"Run {folder.name} assessed no application called {app}.")
+    known = {row["app_id"] for row in placed}
+    with open_run(folder) as connection:
+        unseen = table_rows(connection, "not_assessed")
+    return {
+        "applications": placed,
+        "findings": [
+            row for row in view(folder, config, "findings") if row["app_id"] in known
+        ],
+        "not_assessed": [
+            {key: row[key] for key in ("app_id", "check_id", "reason")}
+            for row in unseen
+            if row["app_id"] in known
+        ],
+    }
 
 
 def caveats(folder: Path, config: Config, name: str) -> list[str]:
