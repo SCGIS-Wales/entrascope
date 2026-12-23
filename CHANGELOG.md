@@ -7,32 +7,77 @@ versioning.
 
 ## [Unreleased]
 
+### Fixed
+- This file lists what each release contains. Everything since 0.1.0 had stayed
+  under Unreleased although every version was tagged and published. The release
+  job now moves the entries under the new version as it tags it.
+
+## [0.1.28](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.28) - 2026-12-23
+
+### Added
+- The README lists every permission the assessment needs, and how to grant them.
+
+## [0.1.27](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.27) - 2026-12-23
+
+### Added
+- `entrascope assess drift` compares two runs. `entrascope assess export`
+  writes requests for ServiceNow or events for Splunk to a file.
+
+### Fixed
+- Wrong answers from the assessment in 0.1.23 to 0.1.26, so use this version or
+  a later one. Tier 0 directory roles held directly are found. A source that was
+  refused no longer closes a finding. A policy whose targets could not be read
+  is a gap for every application. The risk of a policy counts what groups hold,
+  and is unknown where permissions could not be read. Consent policies are
+  judged by what they allow.
+- Names that run words together, such as ChatTest, are found by the retirement
+  list.
+- Commands that read a stored run ask for `--tenant` where there are runs of
+  several tenants.
+
+## [0.1.26](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.26) - 2026-12-23
+
+### Added
+- `entrascope assess policies` weighs each custom policy against every
+  permission its application holds or offers. `entrascope assess retirement`
+  lists applications named as temporary and judges them by their use. The
+  assessor now also needs `Policy.Read.PermissionGrant`.
+- MCP tools that answer from stored assessments. The remote server leaves
+  them out until `assess.enabled` is set in `config/server.yaml`, and then asks
+  for an app role.
+
+## [0.1.25](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.25) - 2026-12-23
+
+### Added
+- `entrascope assess report` writes registers, action sheets, a summary and an
+  evidence pack. `entrascope assess decide` says whether one application may be
+  granted a permission on another, and exits with 1 to deny.
+
+## [0.1.24](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.24) - 2026-12-23
+
+### Added
+- `entrascope assess permissions`, `assess creators` and `assess coverage`:
+  every grant with how it acts and its tier, every identity that can create an
+  application and by which route, and which Conditional Access policies target
+  each application.
+
+## [0.1.23](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.23) - 2026-12-23
+
+### Added
+- `entrascope assess collect` reads the tenant into a private run folder, and
+  `entrascope assess analyse` judges it offline. `assess findings` says what
+  each application must change and `assess credentials` lists every credential
+  with its age and owners.
+
+## [0.1.22](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.22) - 2026-12-23
+
 ### Added
 - `entrascope assess preflight`, the first step of the posture assessment. It
   says who the assessment runs as, what the tenant is licensed for and which
   sources can be read, and refuses an application identity that holds any
   permission able to change something. It needs `entrascope[assess]`.
-- The README lists every permission the assessment needs, and how to grant them.
-- `entrascope assess collect` reads the tenant into a private run folder, and
-  `entrascope assess analyse` judges it offline. `assess findings` says what
-  each application must change and `assess credentials` lists every credential
-  with its age and owners.
-- `entrascope assess permissions`, `assess creators` and `assess coverage`:
-  every grant with how it acts and its tier, every identity that can create an
-  application and by which route, and which Conditional Access policies target
-  each application.
-- `entrascope assess report` writes registers, action sheets, a summary and an
-  evidence pack. `entrascope assess decide` says whether one application may be
-  granted a permission on another, and exits with 1 to deny.
-- `entrascope assess policies` weighs each custom policy against every
-  permission its application holds or offers. `entrascope assess retirement`
-  lists applications named as temporary and judges them by their use. The
-  assessor now also needs `Policy.Read.PermissionGrant`.
-- `entrascope assess drift` compares two runs. `entrascope assess export`
-  writes requests for ServiceNow or events for Splunk to a file.
-- MCP tools that answer from stored assessments. The remote server leaves
-  them out until `assess.enabled` is set in `config/server.yaml`, and then asks
-  for an app role.
+
+## [0.1.21](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.21) - 2026-12-23
 
 ### Changed
 - Python 3.15 is the minimum. An installation on Python 3.14 stays on the last
@@ -42,6 +87,25 @@ versioning.
   you keep your own `config/server.yaml`, set `protocol.expected_version` to
   `2026-07-28` and add `mcp-method` and `mcp-name` to `cors.allowed_headers`,
   because the HTTP server refuses to start on a revision it was not told about.
+
+## [0.1.20](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.20) - 2026-08-30
+
+### Added
+- `entrascope config credentials` sets the credential directory and file name.
+  They are written to your own configuration directory, so an upgrade leaves
+  them alone. The defaults are unchanged.
+- A certificate authenticates as well as a secret, from `CertificatePath` in the
+  credential file or from the `ARM_CLIENT_CERTIFICATE` variables. It is refused
+  unless its mode is 0600.
+- A missing credential file offers the ones beside it and remembers the choice.
+- Every run ends with one line naming the kind of credential in force and the
+  files it came from.
+
+### Security
+- A credential file name could forge a line in the list somebody picks from,
+  because a newline in it was printed as it stood.
+
+## [0.1.19](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.19) - 2026-08-30
 
 ### Added
 - `entrascope attempt`, which signs in to one application for real rather than
@@ -66,30 +130,7 @@ versioning.
   in a report. This applies to the credential file secret as much as to one
   given to `attempt`.
 
-
-### Security
-- A display name from the directory could forge a log line. The human log
-  format wrote the message straight out, so a newline in somebody else's text
-  produced a whole second line, and a convincing one, because a reader has no
-  way to tell a forged line from a real one. An escape sequence in one was
-  obeyed by the terminal printing it. The JSON format escapes both on its own,
-  which is why only one of the two was wrong.
-- The rules for making somebody else's text safe live in one module. Three
-  modules held a control character class of their own, and one of them kept a
-  newline the other two stripped. A seventh structural guard refuses a fourth
-  copy.
-
-### Fixed
-- `discover_service_principals` on the tool surface returned every Microsoft
-  first party enterprise application. The command has always excluded them, so
-  an assistant was handed several hundred objects that are Microsoft's to
-  manage rather than the tenant's. It now takes `include_first_party` like the
-  command.
-- `gallery_applications` discarded the note saying an answer was only a near
-  match, so an assistant presented near matches as though they were the answer.
-  It returns the applications, the note and whether the match was exact.
-- Neither discovery tool took an application selector, and `investigate` could
-  not be told which sign in kinds to read.
+## [0.1.18](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.18) - 2026-08-30
 
 ### Added
 - `inspect enterprise-apps --expiring`, which the registrations listing has had
@@ -111,24 +152,30 @@ versioning.
   context manager the command line does.
 
 ### Fixed
-- Every sign in kind shared one KQL template, and that template named
-  SigninLogs. Azure Monitor exports each kind to a table of its own, so
-  `logs signins --kind service-principal --route monitor` returned interactive
-  user sign ins: a wrong answer rather than an empty one. The table now comes
-  from the kind.
-- `logs audit` ignored `--hours` entirely on the graph route and matched
-  `--app` against the rows after they arrived, so an application changed a
-  month ago looked like one that was never changed at all. Both routes now
-  narrow at the service.
-- `logs signins --failures-only` kept the failures out of whatever the newest
-  rows happened to be, which answers whether any of those were failures rather
-  than the question that was asked. The clause goes to the service.
-- `int()` over a Log Analytics cell raised on a float duration or a non numeric
-  result code and lost the entire result set with it.
-- The audit projection rendered the raw TargetResources array as the name of
-  one target where the template had not projected a name.
-- An interrupt at a menu gave click's own "Aborted!" and exit code 1, where
-  every command says "Interrupted." and exits 130.
+- `discover_service_principals` on the tool surface returned every Microsoft
+  first party enterprise application. The command has always excluded them, so
+  an assistant was handed several hundred objects that are Microsoft's to
+  manage rather than the tenant's. It now takes `include_first_party` like the
+  command.
+- `gallery_applications` discarded the note saying an answer was only a near
+  match, so an assistant presented near matches as though they were the answer.
+  It returns the applications, the note and whether the match was exact.
+- Neither discovery tool took an application selector, and `investigate` could
+  not be told which sign in kinds to read.
+
+### Security
+- A display name from the directory could forge a log line. The human log
+  format wrote the message straight out, so a newline in somebody else's text
+  produced a whole second line, and a convincing one, because a reader has no
+  way to tell a forged line from a real one. An escape sequence in one was
+  obeyed by the terminal printing it. The JSON format escapes both on its own,
+  which is why only one of the two was wrong.
+- The rules for making somebody else's text safe live in one module. Three
+  modules held a control character class of their own, and one of them kept a
+  newline the other two stripped. A seventh structural guard refuses a fourth
+  copy.
+
+## [0.1.17](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.17) - 2026-08-30
 
 ### Added
 - The audit log can be read for any category, not only application management.
@@ -161,6 +208,30 @@ versioning.
 ### Changed
 - The chooser's Graph properties and the policy projection moved into
   `config/fields.yaml`, which is where hard rule 3 puts a field mapping.
+
+### Fixed
+- Every sign in kind shared one KQL template, and that template named
+  SigninLogs. Azure Monitor exports each kind to a table of its own, so
+  `logs signins --kind service-principal --route monitor` returned interactive
+  user sign ins: a wrong answer rather than an empty one. The table now comes
+  from the kind.
+- `logs audit` ignored `--hours` entirely on the graph route and matched
+  `--app` against the rows after they arrived, so an application changed a
+  month ago looked like one that was never changed at all. Both routes now
+  narrow at the service.
+- `logs signins --failures-only` kept the failures out of whatever the newest
+  rows happened to be, which answers whether any of those were failures rather
+  than the question that was asked. The clause goes to the service.
+- `int()` over a Log Analytics cell raised on a float duration or a non numeric
+  result code and lost the entire result set with it.
+- The audit projection rendered the raw TargetResources array as the name of
+  one target where the template had not projected a name.
+- An interrupt at a menu gave click's own "Aborted!" and exit code 1, where
+  every command says "Interrupted." and exits 130.
+
+## [0.1.16](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.16) - 2026-08-30
+
+### Changed
 - Missing admin consent is reported rather than left to be inferred. Every
   permission a registration asks for is named, and carries whether only an
   administrator may consent to it and whether anybody did.
@@ -184,33 +255,10 @@ versioning.
 - A note where an enterprise application requires assignment and every
   assignment is to a person rather than to a group, because access then has to
   be granted and revoked one person at a time.
-
-### Changed
 - The Graph vocabulary that was hardcoded in `src` moved into
   `config/fields.yaml`, as hard rule 3 requires: the `Scope` and `Role` markers,
   the `AllPrincipals` consent type, the `memberOf` OData types and the null app
   role identifier.
-
-### Security
-- A known client secret is now redacted as a literal as well as by pattern. The
-  machinery for it was written and never wired up, so a secret echoed back by
-  some library under a name we do not recognise would have been printed.
-- A package index or proxy address carrying a user name and a password is
-  redacted, as is a secret in a query string. The upgrade command echoes the
-  address the installer was given, and it says so in a comment, but nothing
-  redacted it.
-- The pager will not follow an @odata.nextLink to another host. Every call
-  carries a bearer token, and following a link off the host would hand the
-  token to that host. Microsoft Graph would never send such a link, which is
-  what makes the check free.
-- A correlation id supplied by a caller of the remote server is accepted only
-  when it is a plain identifier. It appears on every log line the request
-  causes, so a newline in it would forge a line.
-- A display name reaches the chooser and the live view with its control
-  characters taken out. It is somebody else's text and both of them draw on a
-  screen.
-- A log line drawn by the live view is redacted again as it is drawn, rather
-  than relying on the handler the view displaces.
 
 ### Fixed
 - Granted application permissions were read from the wrong endpoint. `inspect`
@@ -227,6 +275,10 @@ versioning.
 - `pluck` split `@odata.type` as though the dot were a path separator, so a key
   Microsoft Graph annotates a polymorphic collection with could not be mapped
   in configuration at all. A key present verbatim now wins over walking a path.
+
+## [0.1.15](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.15) - 2026-08-23
+
+### Fixed
 - A log record arriving from the polling thread could be dropped while the
   drawing thread emptied the queue, because reading a list and clearing it is
   two steps. Taking from a deque is one.
@@ -249,6 +301,47 @@ versioning.
   answer could not name them.
 - investigate --follow authenticated a second time to open the view. The token
   source outlives the session, so it is reused.
+
+### Security
+- A known client secret is now redacted as a literal as well as by pattern. The
+  machinery for it was written and never wired up, so a secret echoed back by
+  some library under a name we do not recognise would have been printed.
+- A package index or proxy address carrying a user name and a password is
+  redacted, as is a secret in a query string. The upgrade command echoes the
+  address the installer was given, and it says so in a comment, but nothing
+  redacted it.
+- The pager will not follow an @odata.nextLink to another host. Every call
+  carries a bearer token, and following a link off the host would hand the
+  token to that host. Microsoft Graph would never send such a link, which is
+  what makes the check free.
+- A correlation id supplied by a caller of the remote server is accepted only
+  when it is a plain identifier. It appears on every log line the request
+  causes, so a newline in it would forge a line.
+- A display name reaches the chooser and the live view with its control
+  characters taken out. It is somebody else's text and both of them draw on a
+  screen.
+- A log line drawn by the live view is redacted again as it is drawn, rather
+  than relying on the handler the view displaces.
+
+## [0.1.14](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.14) - 2026-08-23
+
+### Added
+- upgrade names the files a release published, wheel first, so somebody whose
+  Python is managed by something else, or who is behind a proxy that blocks the
+  package index, has the address to hand. upgrade --check names them too,
+  whether or not this copy is behind.
+- The installer is run again when it fails, three times by default, because a
+  package index that is briefly unreachable should cost a wait rather than an
+  upgrade. An installer that will not start at all is reported at once, since
+  no amount of waiting produces a program that is not there.
+
+### Changed
+- config export with no destination writes to the downloads folder, where a
+  file is easy to find and open, and names every file it wrote. That copy is
+  for reading. config export --use writes to the configuration directory, where
+  entrascope reads it automatically, which is what the bare command used to do.
+
+### Fixed
 - A command run from a menu had its output wiped by the menu redrawing over it
   the moment it finished, which is why config show, config path, errors list
   and upgrade all appeared to do nothing. The menu now waits for a keystroke,
@@ -267,21 +360,9 @@ versioning.
 - The live view said the same refusal once per source. One reason is now one
   line, naming the sources it stopped.
 
-### Changed
-- config export with no destination writes to the downloads folder, where a
-  file is easy to find and open, and names every file it wrote. That copy is
-  for reading. config export --use writes to the configuration directory, where
-  entrascope reads it automatically, which is what the bare command used to do.
+## [0.1.13](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.13) - 2026-08-23
 
 ### Added
-- upgrade names the files a release published, wheel first, so somebody whose
-  Python is managed by something else, or who is behind a proxy that blocks the
-  package index, has the address to hand. upgrade --check names them too,
-  whether or not this copy is behind.
-- The installer is run again when it fails, three times by default, because a
-  package index that is briefly unreachable should cost a wait rather than an
-  upgrade. An installer that will not start at all is reported at once, since
-  no amount of waiting produces a program that is not there.
 - investigate --follow watches a tenant rather than reporting on it once. The
   audit log and the sign in logs stream newest at the top, refreshing on their
   own, coloured by meaning: errors red, warnings amber, everything else quiet.
@@ -314,6 +395,19 @@ versioning.
   about by the transport. Reading five kinds of sign in from a tenant with no
   premium licence said the same thing six times.
 
+## [0.1.12](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.12) - 2026-08-23
+
+### Added
+- The chooser is coloured by meaning, for a dark terminal: an expired
+  credential red, one expiring amber, an OAuth or OpenID Connect application
+  orange, a SAML application violet, a managed identity in the quietest colour
+  on the screen. The palette is configuration, under fields.display.chooser,
+  and the chooser paints its own background so the colours are read against
+  the one they were chosen for. A terminal with eight colours falls back to the
+  nearest of them, and one with none falls back to bold, dim and reverse.
+- The chooser sorts: s cycles between name, name reversed, newest and oldest.
+  Page up and page down move a screen at a time.
+
 ### Changed
 - discover and inspect were one question asked at two depths, so they are one
   command. `inspect applications`, `inspect enterprise-apps` and
@@ -342,6 +436,20 @@ versioning.
 - The arrow keys did nothing while a search was being typed, so narrowing five
   hundred applications to two left no way to choose either. Movement now works
   the same whether or not a search is in progress.
+- A lookup the identity is not allowed to make now names the grant that would
+  have answered it, rather than only reporting the refusal.
+- "Reading the applications in the tenant" is now "Reading applications".
+
+## [0.1.11](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.11) - 2026-08-23
+
+### Added
+- A refusal that names a Microsoft Graph permission now prints the exact
+  command that grants it, with the identifier for that permission and the
+  application entrascope authenticated as, followed by the consent that
+  actually grants it.
+- Authentication_MSGraphPermissionMissing is explained.
+
+### Fixed
 - inspect read every object in the tenant in full before it could offer a list
   of names, which on a directory of several hundred meant over a thousand calls
   and minutes of silence that looked like a hang. The list is now names and
@@ -357,27 +465,8 @@ versioning.
 - Managed identities are kept out of the chooser. Azure creates one per
   resource and Defender one per subscription, so a tenant holds hundreds of
   them. What was hidden is counted and --all includes them.
-- A lookup the identity is not allowed to make now names the grant that would
-  have answered it, rather than only reporting the refusal.
-- "Reading the applications in the tenant" is now "Reading applications".
 
-### Added
-- The chooser is coloured by meaning, for a dark terminal: an expired
-  credential red, one expiring amber, an OAuth or OpenID Connect application
-  orange, a SAML application violet, a managed identity in the quietest colour
-  on the screen. The palette is configuration, under fields.display.chooser,
-  and the chooser paints its own background so the colours are read against
-  the one they were chosen for. A terminal with eight colours falls back to the
-  nearest of them, and one with none falls back to bold, dim and reverse.
-- The chooser sorts: s cycles between name, name reversed, newest and oldest.
-  Page up and page down move a screen at a time.
-
-### Added
-- A refusal that names a Microsoft Graph permission now prints the exact
-  command that grants it, with the identifier for that permission and the
-  application entrascope authenticated as, followed by the consent that
-  actually grants it.
-- Authentication_MSGraphPermissionMissing is explained.
+## [0.1.10](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.10) - 2026-08-23
 
 ### Fixed
 - A credential file that is present but unsafe now stops the command instead of
@@ -389,6 +478,8 @@ versioning.
 - Any failure now says which identity answered and what was passed over to
   reach it. The reason a credential file was skipped used to be a log line
   nobody would see unless they happened to be reading at info level.
+
+## [0.1.9](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.9) - 2026-08-23
 
 ### Added
 - A credential file can be named: --credentials takes a bare name, which is a
@@ -411,6 +502,18 @@ versioning.
 - config path says what each directory is, whether it is the packaged copy that
   an upgrade replaces, and what the one in force is layered over.
 
+## [0.1.8](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.8) - 2026-08-22
+
+### Changed
+- The README is checked by the test suite. Every command inside a fenced block
+  is resolved against the real command line with its real options, and the
+  application types, output formats, authentication sources and top level
+  commands are checked against the code that defines them.
+- The README no longer tells somebody to pass --auth azure-cli for the quick
+  route, which has not been needed since the Azure CLI session began resolving
+  automatically, and it now documents the application types and the commands
+  added since it was written.
+
 ### Fixed
 - The version check cannot fail a command. Every step of it now sits behind one
   boundary rather than a list of the failures somebody thought of, and the
@@ -423,15 +526,7 @@ versioning.
 - Whatever the installer prints during an upgrade goes through redaction, since
   an index URL can carry credentials and the installer echoes it.
 
-### Changed
-- The README is checked by the test suite. Every command inside a fenced block
-  is resolved against the real command line with its real options, and the
-  application types, output formats, authentication sources and top level
-  commands are checked against the code that defines them.
-- The README no longer tells somebody to pass --auth azure-cli for the quick
-  route, which has not been needed since the Azure CLI session began resolving
-  automatically, and it now documents the application types and the commands
-  added since it was written.
+## [0.1.7](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.7) - 2026-08-22
 
 ### Added
 - entrascope upgrade, which works out how this copy was installed and uses the
@@ -454,6 +549,8 @@ versioning.
 - The log said what it had discovered but never which application it was
   inspecting.
 
+## [0.1.6](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.6) - 2026-08-22
+
 ### Changed
 - An application that exposes an API and registers no redirect URI is
   classified as api-or-resource rather than as a public client. It signs nobody
@@ -475,6 +572,8 @@ versioning.
   Microsoft.Online.Workflows.ValidationException are explained. All three were
   observed driving real flows against a tenant.
 
+## [0.1.5](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.5) - 2026-08-22
+
 ### Added
 - entrascope config path, export and show. The configuration ships inside the
   installed package, where it is awkward to edit and is replaced on upgrade, so
@@ -483,21 +582,6 @@ versioning.
 - The configuration is readable as an MCP tool, so an assistant can learn the
   vocabulary. Exporting is deliberately not exposed, and the reason is recorded
   where the parity test can read it.
-
-### Security
-- Values that reach a query are escaped. A single quote in an application
-  filter could end the literal and rewrite the filter, and a double quote in a
-  Kusto parameter could rewrite the predicate, which matters more because Kusto
-  expresses a great deal more than filtering. Escaping happens where each query
-  is built rather than at the call sites, numbers are coerced, control
-  characters are removed and lengths are bounded.
-- Values that reach a terminal have their control characters removed. A display
-  name in a directory is somebody else's input and a terminal obeys escape
-  sequences. In the plain format newlines and tabs are replaced as well,
-  because there a line is a record and a tab is a column.
-- The remote server refuses to start unless its canonical URI is https, or a
-  loopback address. It is published in the protected resource metadata and
-  clients bind their tokens to it.
 
 ### Fixed
 - A network failure reached the user as a stack trace from the transport. A
@@ -520,6 +604,18 @@ versioning.
   path, so what was checked and what was read cannot be two different files.
 - An investigation enumerated every application and service principal with no
   ceiling. There is now a configured limit and a truncated answer says so.
+
+## [0.1.4](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.4) - 2026-08-22
+
+### Added
+- entrascope inspect maps an application onto the provisioning vocabulary:
+  the platforms in the words the provisioner uses, the exposed API, the on
+  behalf of configuration, the claims, the tags and the service management
+  reference, and an application type name with the evidence behind it. The
+  vocabulary is configuration and is reported as provisional until an
+  authoritative list replaces it.
+
+### Fixed
 - A requests session was shared between tasks that could run at the same time.
   Dividing a list of sessions by the worker count hands the same one to items
   that run concurrently as soon as there are more items than workers. Each
@@ -533,38 +629,22 @@ versioning.
 - The package ships a py.typed marker, so anything importing it can use the
   type hints rather than treating every symbol as Any.
 
-### Added
-- entrascope inspect maps an application onto the provisioning vocabulary:
-  the platforms in the words the provisioner uses, the exposed API, the on
-  behalf of configuration, the claims, the tags and the service management
-  reference, and an application type name with the evidence behind it. The
-  vocabulary is configuration and is reported as provisional until an
-  authoritative list replaces it.
+### Security
+- Values that reach a query are escaped. A single quote in an application
+  filter could end the literal and rewrite the filter, and a double quote in a
+  Kusto parameter could rewrite the predicate, which matters more because Kusto
+  expresses a great deal more than filtering. Escaping happens where each query
+  is built rather than at the call sites, numbers are coerced, control
+  characters are removed and lengths are bounded.
+- Values that reach a terminal have their control characters removed. A display
+  name in a directory is somebody else's input and a terminal obeys escape
+  sequences. In the plain format newlines and tabs are replaced as well,
+  because there a line is a record and a tab is a column.
+- The remote server refuses to start unless its canonical URI is https, or a
+  loopback address. It is published in the protected resource metadata and
+  clients bind their tokens to it.
 
-### Changed
-- The Azure CLI session resolves automatically. Somebody who ran az login no
-  longer has to name a source. The credential file still wins when present, so
-  an unattended run is unchanged, and the environment variables and the full
-  azure-identity chain stay off because either can pick up an identity nobody
-  intended.
-- Every global option works on either side of the subcommand.
-- Output reworked for reading and for copying. Tables lost their box drawing,
-  which could not be pasted and read worse the longer they got, and gained
-  colour on the values that carry a severity or an outcome, adaptive width, a
-  count on the end, and a readable subset of columns rather than every field
-  squeezed into none. A new plain format is tab separated, complete and
-  untruncated, for grep, a spreadsheet or a ticket. A table written to a pipe
-  is no longer truncated to a guessed eighty columns.
-- Timestamps show a hundredth of a second and name their zone, in UTC by
-  default or the machine's own with --timezone local. Guest accounts are shown
-  as the part that names the person.
-- Audit events say what kind of object was changed, in this tool's own words,
-  and carry its identifier.
-- A cell holding a list of objects is summarised by count and state rather than
-  filling the line with JSON.
-- The default log listing is 25 rows rather than 100.
-- logs kinds describes what each kind covers and what it needs, rather than
-  showing the OData filter, and can be given one kind to describe.
+## [0.1.3](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.3) - 2026-08-22
 
 ### Added
 - entrascope whoami: the tenant by name and identifier, the tenants this
@@ -603,6 +683,35 @@ versioning.
   workspace can be set once in configuration.
 - An audit listing shows the reason whenever something failed, and says how to
   look closer.
+
+## [0.1.2](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.2) - 2026-08-22
+
+### Changed
+- The Azure CLI session resolves automatically. Somebody who ran az login no
+  longer has to name a source. The credential file still wins when present, so
+  an unattended run is unchanged, and the environment variables and the full
+  azure-identity chain stay off because either can pick up an identity nobody
+  intended.
+- Every global option works on either side of the subcommand.
+- Output reworked for reading and for copying. Tables lost their box drawing,
+  which could not be pasted and read worse the longer they got, and gained
+  colour on the values that carry a severity or an outcome, adaptive width, a
+  count on the end, and a readable subset of columns rather than every field
+  squeezed into none. A new plain format is tab separated, complete and
+  untruncated, for grep, a spreadsheet or a ticket. A table written to a pipe
+  is no longer truncated to a guessed eighty columns.
+- Timestamps show a hundredth of a second and name their zone, in UTC by
+  default or the machine's own with --timezone local. Guest accounts are shown
+  as the part that names the person.
+- Audit events say what kind of object was changed, in this tool's own words,
+  and carry its identifier.
+- A cell holding a list of objects is summarised by count and state rather than
+  filling the line with JSON.
+- The default log listing is 25 rows rather than 100.
+- logs kinds describes what each kind covers and what it needs, rather than
+  showing the OData filter, and can be given one kind to describe.
+
+### Fixed
 - Control C now stops the tool. A threaded fan out abandons its queue instead
   of draining it, and the process leaves at once rather than joining every
   worker and printing a second traceback over the first.
@@ -614,8 +723,13 @@ versioning.
   source that answered, rather than telling somebody who signed in with the
   Azure CLI off for not having one.
 
+## [0.1.1](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.1) - 2026-08-22
 
-## [0.1.0]
+### Fixed
+- The GitHub release is created automatically. It was skipped whenever the
+  TestPyPI dry run was switched off.
+
+## [0.1.0](https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.0) - 2026-08-22
 
 ### Added
 - Repository scaffold: package layout, configuration files, steering
@@ -751,5 +865,3 @@ versioning.
 - A release can be started by hand as well as by a merge, optionally naming the
   version, which is how a minor release is cut and how a re-run after a
   transient publishing failure is done.
-
-[0.1.0]: https://github.com/SCGIS-Wales/entrascope/releases/tag/v0.1.0

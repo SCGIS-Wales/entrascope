@@ -375,12 +375,21 @@ jobs:
           TAG="${{ steps.version.outputs.tag }}"
           sed -i "0,/^version = \".*\"/s//version = \"$VERSION\"/" pyproject.toml
           sed -i "s/^__version__ = \".*\"/__version__ = \"$VERSION\"/" src/entrascope/__init__.py
+          # Whatever is under Unreleased is what this version contains.
+          if ! grep -q "^## \[${VERSION}\]" CHANGELOG.md; then
+            URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+            HEADING="## [${VERSION}](${URL}) - $(date -u +%F)"
+            awk -v heading="$HEADING" \
+              '{ print } $0 == "## [Unreleased]" { print ""; print heading }' \
+              CHANGELOG.md > "$RUNNER_TEMP/CHANGELOG.md"
+            cp "$RUNNER_TEMP/CHANGELOG.md" CHANGELOG.md
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           if git diff --quiet; then
             echo "version already correct, tagging the existing commit"
           else
-            git add pyproject.toml src/entrascope/__init__.py
+            git add pyproject.toml src/entrascope/__init__.py CHANGELOG.md
             git commit -m "chore: bump version to ${VERSION} [skip ci]"
             git push origin HEAD:main
           fi
