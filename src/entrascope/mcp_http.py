@@ -59,7 +59,11 @@ SAFE_CORRELATION = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 
 
 def negotiated_protocol_version() -> str:
-    """Return the protocol revision the installed libraries negotiate."""
+    """Return the newest protocol revision the installed libraries negotiate.
+
+    The revision is agreed for each connection, so a client that knows only an
+    earlier one is answered in that one.
+    """
     return str(mcp.types.LATEST_PROTOCOL_VERSION)
 
 
@@ -175,7 +179,7 @@ def build_verifier(
 ) -> AzureJWTVerifier:
     """Build the token verifier, with the audience the steering rule requires.
 
-    FastMCP 3.4.7 takes the application id URI as a public parameter and then
+    FastMCP takes the application id URI as a public parameter and then
     accepts either that or the client id as the audience. The steering rule is
     stricter, so by default the audience is narrowed to the URI alone. That is
     a public attribute on the verifier, not the private one the earlier

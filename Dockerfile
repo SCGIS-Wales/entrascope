@@ -1,7 +1,7 @@
 # Multi stage build. The wheel is built once and installed into a clean runtime
 # image, so no build tooling reaches production.
 
-FROM python:3.14-slim AS build
+FROM python:3.15-slim AS build
 
 WORKDIR /src
 RUN pip install --no-cache-dir build
@@ -10,7 +10,7 @@ COPY src ./src
 COPY config ./config
 RUN python -m build --wheel --outdir /dist
 
-FROM python:3.14-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 # A non root user with no home directory to write into.
 RUN useradd --system --no-create-home --uid 10001 entrascope

@@ -292,9 +292,12 @@ def test_guard_no_secrets_in_command_output() -> None:
 
 @pytest.mark.parametrize("path", source_files(), ids=lambda p: p.name)
 def test_guard_one_http_stack(path: Path) -> None:
-    """Guard four: requests only in http.py, httpx nowhere."""
+    """Guard four: requests only in http.py, httpx nowhere.
+
+    httpx2 is the fork FastMCP moved to, and would be the same second stack.
+    """
     imports = imported_modules(ast.parse(path.read_text()))
-    assert "httpx" not in imports, (
+    assert not {"httpx", "httpx2"} & imports, (
         f"{path.name} imports httpx. The transport is requests, in {HTTP_MODULE}."
     )
     if path.name != HTTP_MODULE:

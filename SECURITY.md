@@ -46,7 +46,7 @@ each is covered by a test:
    than caller scoped.
 
 Terminate TLS at a reverse proxy. The container binds inside itself, runs as a
-non root user and is built on `python:3.14-slim`.
+non root user and is built on `python:3.15-slim`.
 
 ## The local server
 

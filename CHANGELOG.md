@@ -7,6 +7,15 @@ versioning.
 
 ## [Unreleased]
 
+### Changed
+- Python 3.15 is the minimum. An installation on Python 3.14 stays on the last
+  release that supports it.
+- The MCP servers are built on FastMCP 4 and serve protocol revision
+  2026-07-28. A client that knows only 2025-11-25 is still answered in it. If
+  you keep your own `config/server.yaml`, set `protocol.expected_version` to
+  `2026-07-28` and add `mcp-method` and `mcp-name` to `cors.allowed_headers`,
+  because the HTTP server refuses to start on a revision it was not told about.
+
 ### Added
 - `entrascope attempt`, which signs in to one application for real rather than
   reading what the tenant has recorded about it. An OAuth 2.0 authorization

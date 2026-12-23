@@ -28,6 +28,10 @@ cors:
     - authorization
     - content-type
     - mcp-protocol-version
+    # Sent on every request under revision 2026-07-28, which has no session.
+    - mcp-method
+    - mcp-name
+    # Sent by clients that still negotiate an earlier revision.
     - mcp-session-id
   allow_credentials: false
 
@@ -52,7 +56,9 @@ authorisation:
 protocol:
   # Asserted at startup and in a test, so that a dependency bump which changes
   # the negotiated revision fails the build rather than changing behaviour.
-  expected_version: "2025-11-25"
+  # This is the newest revision served. A client that asks for an earlier one
+  # is still answered in it.
+  expected_version: "2026-07-28"
 
 environment:
   tenant_id: ENTRASCOPE_TENANT_ID

@@ -672,6 +672,16 @@ approval, with PEP 740 attestations attached.
 
 Blocked by you: item 4 in section 0.9, before the first tag.
 
+### Phase 10. Python 3.15 and FastMCP 4
+
+Deliverables: Python 3.15 as the only supported version, everywhere it is
+named; FastMCP 4 on both servers, with the protocol revision pin moved to
+2026-07-28; the HTTP library guard extended to `httpx2`.
+
+Acceptance: the full suite, strict types and lint pass on Python 3.15; a client
+of the new revision and a client of 2025-11-25 both list and call the tools; an
+unauthenticated request is refused in the new revision as it was in the old.
+
 ---
 
 ## 3. The GitHub Actions pipeline
@@ -754,6 +764,7 @@ Phase 6  remaining CLI commands
 Phase 7  stdio MCP server
 Phase 8  HTTP MCP server and container
 Phase 9  CI, PyPI, documentation
+Phase 10 Python 3.15 and FastMCP 4
 ```
 
 Each row is one branch, one pull request, one set of green checks and one

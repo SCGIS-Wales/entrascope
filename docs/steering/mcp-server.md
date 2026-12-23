@@ -2,13 +2,22 @@
 
 ## Protocol revision
 
-Verified against the installed libraries rather than assumed. FastMCP 3.4.7
-resolves `mcp` 1.29.0, whose `LATEST_PROTOCOL_VERSION` is **2025-11-25**, which
-is exactly the revision the research named as the build target. That value is
-in `config/server.yaml` as `protocol.expected_version`, the server refuses to
+Verified against the installed libraries rather than assumed. FastMCP 4.2.11
+resolves `mcp` 2.4.1, whose `LATEST_PROTOCOL_VERSION` is **2026-07-28**. That
+value is in `config/server.yaml` as `protocol.expected_version`, the server refuses to
 start if the installed libraries negotiate anything else, and a test asserts
 it. A dependency bump that changes the revision therefore fails the build
 rather than changing behaviour silently.
+
+The revision is agreed for each connection. Under 2026-07-28 there is no
+session: each request carries its own revision and stands alone, so any replica
+behind a load balancer can answer it. A client that knows only the earlier
+handshake is answered in 2025-11-25, from the same endpoint and with the same
+authorisation. Tests cover both, in memory and over HTTP. No tool here ever
+called back into its client, which is what the new revision removed.
+
+A browser client has to be allowed to send `mcp-method` and `mcp-name` as well,
+so both are in the CORS list in `config/server.yaml`.
 
 Transport for the remote surface is Streamable HTTP. The deprecated HTTP with
 server sent events transport is not implemented.
@@ -80,7 +89,7 @@ the confused deputy problem.
 ## Registration and discovery
 
 Entra supports neither dynamic client registration nor client id metadata
-documents. Under revision 2025-11-25 dynamic client registration is only a MAY
+documents. Under the revision this was designed against, 2025-11-25, dynamic client registration is only a MAY
 and client id metadata documents are preferred, so entrascope uses
 pre-registered clients and pure token verification. An OAuth proxy would be
 required to support arbitrary third party clients, and that is out of scope
@@ -120,7 +129,7 @@ set for version 2.0 and one for the version 1.0 issuer variant.
 
 The earlier research prescribed setting the private attribute
 `verifier._audience`, citing two upstream issues. That is not needed and is not
-what entrascope does. FastMCP 3.4.7 takes the application id URI as a public
+what entrascope does. FastMCP takes the application id URI as a public
 parameter, `identifier_uri`, and then accepts **either** that or the bare client
 id as the audience.
 
@@ -173,5 +182,5 @@ https. Bind to 0.0.0.0 inside the container and expose only through the proxy.
 Serve `/healthz`. Restrict CORS to configured origins. Apply per client rate
 limits. Log JSON lines carrying the correlation id and the token `azp` and
 `sub`, and never the token itself or any secret. The container is a multi stage
-build on `python:3.14-slim`, running as a non root user, with a read only
+build on `python:3.15-slim`, running as a non root user, with a read only
 filesystem where possible.

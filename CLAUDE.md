@@ -6,7 +6,7 @@ authentication and authorisation failures across application registrations and
 enterprise applications. Obey these hard rules at all times.
 
 ## Hard rules
-1. Python 3.14 only. Use modern typing (PEP 585 built in generics, PEP 604
+1. Python 3.15 only. Use modern typing (PEP 585 built in generics, PEP 604
    X | Y unions, PEP 484 hints everywhere). Package with PEP 621 pyproject.toml.
 2. Functional programming only. No classes for application logic. Use pure
    functions and function composition. Use typing.NamedTuple or frozen
@@ -34,7 +34,7 @@ enterprise applications. Obey these hard rules at all times.
 
 ## One implementation, used everywhere
 - HTTP transport lives in `http.py`. `requests` is imported nowhere else in
-  `src/`, and `httpx` is imported nowhere at all.
+  `src/`, and neither `httpx` nor `httpx2` is imported anywhere.
 - Logging goes through `logger.get_logger`. Nothing calls `logging.getLogger`
   directly, and nothing calls `print` outside `render.py`.
 - Configuration is read by `config.py` alone. No module opens a YAML file.
