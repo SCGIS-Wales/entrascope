@@ -1,5 +1,5 @@
 """entrascope: observability over Microsoft Entra ID and Azure Monitor logs."""
 
-__version__ = "0.1.20"
+__version__ = "0.1.21"
 
 __all__ = ["__version__"]
