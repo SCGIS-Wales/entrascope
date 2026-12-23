@@ -166,7 +166,7 @@ class _Formatter(logging.Formatter):
         self._render_style = style
 
     def format(self, record: logging.LogRecord) -> str:
-        if record.exc_info is not None and not record.exc_text:
+        if record.exc_info and not record.exc_text:
             record.exc_text = self.formatException(record.exc_info)
         if self._render_style == "json":
             return format_json(record)

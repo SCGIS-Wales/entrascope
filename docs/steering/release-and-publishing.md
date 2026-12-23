@@ -22,7 +22,7 @@ Jobs, in the phase each arrives:
 | lint | ruff check and ruff format check | 0 |
 | typecheck | mypy strict | 0 |
 | guards | the five structural guards, as their own check | 0 |
-| test | pytest with coverage on Python 3.14 | 0 |
+| test | pytest with coverage on Python 3.15 | 0 |
 | security | pip-audit and a CycloneDX SBOM artifact | 0 |
 | build | python -m build and twine check | 0 |
 | install-test | install the wheel in a clean environment and run the console script | 5 |

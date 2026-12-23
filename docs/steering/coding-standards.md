@@ -74,7 +74,8 @@ pre-commit hooks. The build fails on any finding.
 1. No endpoint, table name or documentation URL literal in `src/`.
 2. No class without a framework contract comment.
 3. No secret in any command or tool output.
-4. `requests` imported only in `http.py`, `httpx` imported nowhere. Other
+4. `requests` imported only in `http.py`, `httpx` and
+   its fork `httpx2` imported nowhere. Other
    modules take the `Session` alias that `http.py` re-exports, so they depend
    on our transport rather than on the library. A bare URL scheme such as
    `https://`, needed to mount a transport adapter, names no endpoint and is

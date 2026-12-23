@@ -9,7 +9,7 @@ engineers troubleshoot authentication and authorisation failures.
 > through Azure Monitor.
 
 [![CI](https://github.com/SCGIS-Wales/entrascope/actions/workflows/ci.yml/badge.svg)](https://github.com/SCGIS-Wales/entrascope/actions/workflows/ci.yml)
-[![Python](https://img.shields.io/badge/python-3.14-blue)](https://www.python.org/downloads/)
+[![Python](https://img.shields.io/badge/python-3.15-blue)](https://www.python.org/downloads/)
 [![Licence](https://img.shields.io/badge/licence-MIT-green)](LICENSE)
 
 ## What it does
@@ -80,7 +80,7 @@ Python it refuses and shows the safe routes, with
 From a clone, for development:
 
 ```bash
-python3.14 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+python3.15 -m venv .venv && .venv/bin/pip install -e ".[dev]"
 ```
 
 ## Authentication
@@ -620,7 +620,7 @@ Graph is called with the server's own credentials, because the data is tenant
 scoped rather than caller scoped.
 
 A container image is built from the `Dockerfile`, running as a non root user on
-`python:3.14-slim`.
+`python:3.15-slim`.
 
 ## Corporate networks
 
@@ -655,7 +655,7 @@ class without a framework contract comment, no secret in any output, one HTTP
 stack, one logger.
 
 ```bash
-python3.14 -m venv .venv
+python3.15 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 .venv/bin/ruff check src/ tests/ && .venv/bin/mypy --strict src && .venv/bin/pytest
 ```

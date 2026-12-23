@@ -11,6 +11,7 @@ token never reaches Microsoft Graph.
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -36,6 +37,7 @@ from entrascope.mcp_http import (
     rate_limit_middleware,
     server_identity,
 )
+from entrascope.mcp_tools import tool_names
 from entrascope.models import ConfigError
 
 TENANT = "bc96f6fe-1111-1111-1111-111111111111"
@@ -115,7 +117,7 @@ def client(config: Config) -> Iterator[TestClient]:
 def test_protocol_version_pinned(config: Config) -> None:
     """The negotiated revision is the one this server was built against."""
     assert negotiated_protocol_version() == config.server.protocol.expected_version
-    assert check_protocol_version(config) == "2025-11-25"
+    assert check_protocol_version(config) == "2026-07-28"
 
 
 def test_a_changed_protocol_revision_fails_loudly(config: Config) -> None:
@@ -280,6 +282,85 @@ def test_www_authenticate_header(client: TestClient) -> None:
     assert "Bearer" in header
     assert "resource_metadata=" in header
     assert "oauth-protected-resource" in header
+
+
+def payload_of(response: Any) -> dict[str, Any]:
+    """Return the JSON reply, whether it came plain or as one event."""
+    if response.headers["content-type"].startswith("application/json"):
+        return dict(response.json())
+    lines = [line for line in response.text.splitlines() if line.startswith("data:")]
+    return dict(json.loads(lines[-1].removeprefix("data:")))
+
+
+@pytest.fixture
+def signed_in(
+    config: Config, keys: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[TestClient, dict[str, str]]]:
+    """Return a client over a server that knows the test key, and its headers."""
+    private_pem, public_pem = keys
+    verifier = primed_verifier(config, public_pem)
+    monkeypatch.setattr("entrascope.mcp_http.build_verifier", lambda *a: verifier)
+    headers = {
+        "Authorization": f"Bearer {mint(private_pem)}",
+        "Accept": "application/json, text/event-stream",
+    }
+    with TestClient(http_app(config, ENVIRON)) as running:
+        yield running, headers
+
+
+def test_a_current_client_is_answered_without_a_session(
+    signed_in: tuple[TestClient, dict[str, str]],
+) -> None:
+    """Under revision 2026-07-28 each request stands on its own."""
+    running, headers = signed_in
+    revision = negotiated_protocol_version()
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list",
+        "params": {
+            "_meta": {
+                "io.modelcontextprotocol/protocolVersion": revision,
+                "io.modelcontextprotocol/clientCapabilities": {},
+            }
+        },
+    }
+    current = {"MCP-Protocol-Version": revision, "Mcp-Method": "tools/list"}
+    response = running.post("/mcp", json=body, headers=headers | current)
+    assert response.status_code == 200, response.text
+    assert "mcp-session-id" not in response.headers
+    names = {tool["name"] for tool in payload_of(response)["result"]["tools"]}
+    assert names == set(tool_names())
+    refused = running.post(
+        "/mcp", json=body, headers=current | {"Accept": headers["Accept"]}
+    )
+    assert refused.status_code == 401
+
+
+def test_an_earlier_client_is_still_answered(
+    signed_in: tuple[TestClient, dict[str, str]],
+) -> None:
+    """A client that knows only the handshake negotiates the revision it knows."""
+    running, headers = signed_in
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-11-25",
+            "capabilities": {},
+            "clientInfo": {"name": "earlier", "version": "1"},
+        },
+    }
+    response = running.post("/mcp", json=body, headers=headers)
+    assert response.status_code == 200, response.text
+    assert payload_of(response)["result"]["protocolVersion"] == "2025-11-25"
+
+
+def test_a_browser_may_send_what_the_revision_requires(config: Config) -> None:
+    """A header left out of the CORS list stops a browser client entirely."""
+    allowed = set(config.server.cors.allowed_headers)
+    assert {"mcp-protocol-version", "mcp-method", "mcp-name"} <= allowed
 
 
 def metadata_path(config: Config) -> str:

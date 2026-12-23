@@ -65,9 +65,26 @@ async def test_mcp_tool_list(server: Any) -> None:
 async def test_the_server_describes_itself(server: Any) -> None:
     """A client learns what the server is for, and where to start."""
     async with Client(server) as client:
-        result = client.initialize_result
-    assert result.serverInfo.name == SERVER_NAME
+        found, instructions = client.server_info, client.instructions
+    assert found is not None
+    assert found.name == SERVER_NAME
+    assert instructions == INSTRUCTIONS
     assert "doctor" in INSTRUCTIONS
+
+
+@pytest.mark.parametrize(
+    ("mode", "revision"), [("auto", "2026-07-28"), ("legacy", "2025-11-25")]
+)
+async def test_clients_of_both_eras_are_served(
+    server: Any, mode: str, revision: str
+) -> None:
+    """A client that has not moved to the new revision sees the same tools."""
+    async with Client(server, mode=mode) as client:
+        assert client.protocol_version == revision
+        names = {tool.name for tool in await client.list_tools()}
+        result = await client.call_tool("explain_error", {"code": "AADSTS7000215"})
+    assert names == set(tool_names())
+    assert result.data["known"] is True
 
 
 async def test_the_instructions_carry_the_activity_log_caveat() -> None:
@@ -483,7 +500,7 @@ async def test_the_tools_take_the_arguments_the_commands_take(server: Any) -> No
     async with Client(server) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
     for name, arguments in expected.items():
-        properties = set(tools[name].inputSchema.get("properties", {}))
+        properties = set(tools[name].input_schema.get("properties", {}))
         assert arguments <= properties, f"{name} is missing {arguments - properties}"
 
 

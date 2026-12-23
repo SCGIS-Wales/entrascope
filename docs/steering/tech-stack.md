@@ -1,6 +1,6 @@
 # Technology stack
 
-Python 3.14, standard build with the global interpreter lock. The free
+Python 3.15, standard build with the global interpreter lock. The free
 threaded build is not required and is not supported.
 
 ## Runtime dependencies
@@ -57,8 +57,8 @@ Four consequences follow, and all of them are deliberate:
    interaction with `@odata.nextLink` stays in our own code.
 4. Mocking is `responses`, which also intercepts the calls azure-core makes.
 
-httpx remains in the resolved environment because fastmcp and mcp depend on it.
-It is imported nowhere in `src/`, and a guard enforces that.
+httpx2 is in the resolved environment because fastmcp and mcp depend on it. It
+is the fork of httpx they moved to. It is imported nowhere in `src/`, and a guard enforces that.
 
 ### PyJWT, not python-jose
 

@@ -7,7 +7,7 @@ name = "entrascope"
 version = "0.1.20"
 description = "Observability over Microsoft Entra ID and Azure Monitor logs for diagnosing application authentication and authorisation failures."
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Dejan Gregor" }]
@@ -16,7 +16,7 @@ classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",
   "Intended Audience :: System Administrators",
-  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
   "Topic :: System :: Systems Administration",
   "Topic :: Security",
 ]
@@ -29,8 +29,10 @@ dependencies = [
   "azure-monitor-query>=2.0.0",
   # The Model Context Protocol servers are one of the three surfaces this tool
   # exists to provide, so they are not optional. The mcp extra below is kept so
-  # that anyone who has typed entrascope[mcp] keeps working.
-  "fastmcp>=3.4.7",
+  # that anyone who has typed entrascope[mcp] keeps working. Held below 5,
+  # because a major release is where the protocol revision that
+  # config/server.yaml pins has moved, and that is a review of its own.
+  "fastmcp>=4.2.11,<5",
   "pyjwt[crypto]>=2.13.0",
   "pyyaml>=6.0.2",
   "rich>=14.0.0",
@@ -41,10 +43,11 @@ dependencies = [
 # Retained so that entrascope[mcp] resolves. The servers are part of the
 # ordinary install; this extra adds nothing beyond what is already there.
 mcp = [
-  "fastmcp>=3.4.7",
+  "fastmcp>=4.2.11,<5",
 ]
 dev = [
-  "fastmcp>=3.4.7",
+  "pytest-xdist>=3.6.0",
+  "fastmcp>=4.2.11,<5",
   "pytest>=8.3.0",
   "pytest-cov>=6.0.0",
   "pytest-asyncio>=0.24.0",
@@ -82,7 +85,7 @@ include = ["src/entrascope", "config", "tests", "README.md", "LICENSE"]
 
 [tool.ruff]
 line-length = 88
-target-version = "py314"
+target-version = "py315"
 src = ["src", "tests"]
 
 [tool.ruff.lint]
@@ -93,7 +96,7 @@ ignore = ["A005"]
 "tests/*" = ["S101"]
 
 [tool.mypy]
-python_version = "3.14"
+python_version = "3.15"
 strict = true
 files = ["src", "tests"]
 warn_unreachable = true
