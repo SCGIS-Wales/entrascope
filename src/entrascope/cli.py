@@ -841,6 +841,16 @@ Examples:
 None of these need credentials, because the mapping is configuration.
 """
 
+ASSESS_EPILOG = """
+Examples:
+
+\b
+  entrascope assess preflight                 who this is and what it can read
+
+Every command here only reads. See docs/steering/assessment.md for the
+identity it should run as.
+"""
+
 SERVE_EPILOG = """
 Examples:
 
@@ -3030,6 +3040,49 @@ def errors_search(context: click.Context, term: str) -> None:
     config: Config = settings["config"]
     rows = list(search(term, config))
     show(rows, settings, f"Codes matching {term}", ("code", "meaning"))
+
+
+@cli.group(cls=GuidedGroup, epilog=ASSESS_EPILOG, invoke_without_command=True)
+def assess() -> None:
+    """Assess the security posture of every application in the tenant.
+
+    Collects what the tenant records once, keeps it on this machine, and
+    answers from there: what each application holds, what must change, and
+    which pairs of applications may be connected.
+    """
+
+
+# Every command in this group accepts the global options too, so that nobody
+# has to remember which side of the subcommand they go on.
+assess.command_class = GlobalOptionCommand
+
+
+@assess.command("preflight")
+@click.pass_context
+@handled
+def assess_preflight(context: click.Context) -> None:
+    """Confirm the identity, the licences and every source it can read.
+
+    An application identity that holds any permission able to change something
+    is refused. A signed in person is accepted with a warning, for development.
+    """
+    from entrascope.assess.preflight import run_preflight
+
+    settings = settings_of(context)
+    config: Config = settings["config"]
+    with working("Checking what the assessment can read"):
+        found = run_preflight(
+            config,
+            requested=settings.get("auth"),
+            named=settings.get("credential_file"),
+        )
+    show_checks(
+        found.results,
+        config,
+        settings.get("output", "table"),
+        title="entrascope assess preflight",
+    )
+    raise SystemExit(exit_code_for_checks(found.results))
 
 
 @cli.group(cls=GuidedGroup, epilog=SERVE_EPILOG, invoke_without_command=True)

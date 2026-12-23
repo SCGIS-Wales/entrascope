@@ -89,4 +89,4 @@ def config() -> Config:
 
 def source_files() -> list[Path]:
     """Return every Python module in the package."""
-    return sorted(SRC_ROOT.glob("*.py"))
+    return sorted(SRC_ROOT.rglob("*.py"))

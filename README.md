@@ -193,6 +193,24 @@ print their help and exit, so nothing that automates this changes.
 | delegated permission | acts as a signed in person, a `scp` claim |
 | application permission | acts as itself, a `roles` claim |
 
+### Assessing the posture of every application
+
+`investigate` explains one failure. `assess` looks at every application in the
+tenant and says what each one holds, what must change, and what may be
+connected to what. It needs the Microsoft Graph SDK, which is large, so it is
+an extra:
+
+```bash
+pip install "entrascope[assess]"
+entrascope assess preflight
+```
+
+Preflight says who you are signed in as, which licences the tenant has and
+which sources can be read. Run it as a dedicated application holding only the
+read permissions it lists. An application that holds any permission able to
+change something is refused. [assessment.md](docs/steering/assessment.md) has
+the permissions and the design.
+
 ### Knowing where you stand
 
 ```bash

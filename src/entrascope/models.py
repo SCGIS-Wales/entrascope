@@ -567,3 +567,50 @@ class CheckResult(NamedTuple):
     detail: str
     remediation: str = ""
     docs_url: str = ""
+
+
+#: What became of one source. Denied is a missing permission, unlicensed is a
+#: missing licence, partial is an answer for some objects and not for others,
+#: and unproven is an empty answer that a missing permission also produces.
+SourceState = Literal[
+    "collected", "partial", "denied", "unlicensed", "unproven", "failed", "skipped"
+]
+
+
+class GraphRead(NamedTuple):
+    """One thing to ask Microsoft Graph for, and what to call the answer."""
+
+    key: str
+    path: str
+    beta: bool = False
+    query: tuple[tuple[str, str], ...] = ()
+    single: bool = False
+    max_pages: int = 0
+
+
+class GraphReply(NamedTuple):
+    """The answer to one read: its rows, or why there are none."""
+
+    key: str
+    rows: tuple[dict[str, object], ...] = ()
+    status: int = 200
+    code: str = ""
+    message: str = ""
+    truncated: bool = False
+
+    def failed(self) -> bool:
+        """Return whether Microsoft Graph refused, or could not be reached."""
+        return self.status != 200
+
+
+class SourceStatus(NamedTuple):
+    """What became of one source during a run."""
+
+    source: str
+    state: SourceState
+    rows: int = 0
+    detail: str = ""
+    permission: str = ""
+    licence: str = ""
+    #: The objects that could not be read, where the source is read per object.
+    gaps: tuple[str, ...] = ()

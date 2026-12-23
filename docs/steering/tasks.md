@@ -682,6 +682,16 @@ Acceptance: the full suite, strict types and lint pass on Python 3.15; a client
 of the new revision and a client of 2025-11-25 both list and call the tools; an
 unauthenticated request is refused in the new revision as it was in the old.
 
+### Phase 11. Posture assessment foundations
+
+Deliverables: `graph_sdk.py`, the `assess` extra, `config/assess/`, the assess
+capability, `entrascope assess preflight`, `assessment.md`, the guard that
+confines the SDK.
+
+Acceptance: preflight names the identity, the licences and the state of every
+source; an application identity with a write permission on any resource is
+refused; nothing outside the two named modules touches the SDK.
+
 ---
 
 ## 3. The GitHub Actions pipeline
@@ -765,6 +775,7 @@ Phase 7  stdio MCP server
 Phase 8  HTTP MCP server and container
 Phase 9  CI, PyPI, documentation
 Phase 10 Python 3.15 and FastMCP 4
+Phase 11 posture assessment foundations
 ```
 
 Each row is one branch, one pull request, one set of green checks and one

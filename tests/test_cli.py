@@ -358,6 +358,8 @@ def test_help_text_style() -> None:
         ["errors"],
         ["errors", "explain"],
         ["doctor"],
+        ["assess"],
+        *(["assess", name] for name in cli.commands["assess"].commands),
     ]
     american = ("organize", "authorize", "recognize", "color", "analyze", "behavior")
     for command in commands:

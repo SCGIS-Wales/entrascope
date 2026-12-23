@@ -45,7 +45,15 @@ dependencies = [
 mcp = [
   "fastmcp>=4.2.11,<5",
 ]
+# The posture assessment. The Microsoft Graph SDK is several hundred megabytes
+# installed, so it stays out of the ordinary install and out of the container.
+# See docs/steering/assessment.md.
+assess = [
+  "msgraph-sdk>=1.68.0,<2",
+  "dnspython>=2.8.0",
+]
 dev = [
+  "entrascope[assess]",
   "pytest-xdist>=3.6.0",
   "fastmcp>=4.2.11,<5",
   "pytest>=8.3.0",
@@ -53,6 +61,7 @@ dev = [
   "pytest-asyncio>=0.24.0",
   "pytest-timeout>=2.3.0",
   "responses>=0.26.0",
+  "respx>=0.23.0",
   "types-requests>=2.32.0",
   "types-pyyaml>=6.0.12",
   "ruff>=0.9.0",

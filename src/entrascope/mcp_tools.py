@@ -544,6 +544,11 @@ COMMAND_TOOLS: dict[str, str] = {
 #: nothing it could learn by doing so that the configuration tool cannot tell
 #: it by reading.
 NOT_EXPOSED: dict[str, str] = {
+    "assess preflight": (
+        "Needs the Graph SDK, which is an optional extra kept out of the "
+        "servers. The doctor tool answers the same question for everything "
+        "the servers themselves do."
+    ),
     "attempt": (
         "Opens a browser and waits for a person to sign in to it. There is "
         "nobody at a keyboard on this surface, so the flow could only ever "

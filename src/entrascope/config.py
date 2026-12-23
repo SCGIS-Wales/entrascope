@@ -529,6 +529,15 @@ class Licences(_Frozen):
     free_label: str
 
 
+class AssessorIdentity(_Frozen):
+    """What the posture assessment needs, and what it refuses to run with."""
+
+    docs_url: str
+    read_only_permission: str
+    read_only_roles: tuple[str, ...]
+    permissions: tuple[GraphPermission, ...]
+
+
 class Capabilities(_Frozen):
     graph_permissions: tuple[GraphPermission, ...]
     delegated_equivalents: tuple[str, ...]
@@ -537,6 +546,7 @@ class Capabilities(_Frozen):
     provisioning: Provisioning
     licences: Licences
     lookup_permissions: dict[str, str]
+    assess: AssessorIdentity
 
 
 class ListenerSettings(_Frozen):
@@ -601,6 +611,57 @@ class OAuth(_Frozen):
     token: TokenSettings
     browser: BrowserSettings
     pages: PageSettings
+
+
+class CollectionSettings(_Frozen):
+    """Where a run is written and how hard Microsoft Graph is asked."""
+
+    directory: str
+    directory_mode: str
+    file_mode: str
+    batch_size: int
+    concurrency: int
+    max_retries: int
+    retry_delay_seconds: float
+    max_delay_seconds: float
+    retry_statuses: tuple[int, ...]
+    max_pages: int
+    dns_timeout_seconds: float
+    dns_workers: int
+
+
+class SourceSpec(_Frozen):
+    """One Microsoft Graph source the assessment reads."""
+
+    phase: int
+    path: str
+    permission: str
+    beta: bool = False
+    query: dict[str, str] = {}
+    licence: str = "Free"
+    per: str = ""
+    single: bool = False
+    canary: bool = False
+    max_pages: int = 0
+    ambiguous_when_empty: str = ""
+    columns: dict[str, str] = {}
+
+
+class AssessSources(_Frozen):
+    """Every source, and the names inside their payloads."""
+
+    collection: CollectionSettings
+    unlicensed_codes: tuple[str, ...]
+    unlicensed_phrases: tuple[str, ...]
+    unity_inventory: dict[str, str]
+    sources: dict[str, SourceSpec]
+    nested: dict[str, dict[str, str]]
+
+
+class AssessConfig(_Frozen):
+    """The policy of the posture assessment, from config/assess."""
+
+    sources: AssessSources
 
 
 class Config(_Frozen):
@@ -945,9 +1006,48 @@ def load_config(explicit: Path | None = None) -> Config:
     return _load_cached(find_config_dir(explicit))
 
 
+#: Where the assessment policy lives inside a configuration directory, and the
+#: file each part of it comes from.
+ASSESS_DIRNAME = "assess"
+ASSESS_FILES = {
+    "sources": "sources.yaml",
+}
+
+
+@lru_cache(maxsize=8)
+def _load_assess(directory: Path, defaults: Path | None) -> AssessConfig:
+    """Load and cache the assessment policy of one directory."""
+    parts = {
+        key: read_layered(directory, f"{ASSESS_DIRNAME}/{name}", defaults)
+        for key, name in ASSESS_FILES.items()
+    }
+    absent = [ASSESS_FILES[key] for key, value in parts.items() if not value]
+    if absent:
+        raise ConfigError(
+            f"{directory / ASSESS_DIRNAME} does not hold {', '.join(absent)}, which "
+            "the posture assessment needs. Copy them with entrascope config export."
+        )
+    try:
+        return AssessConfig.model_validate(parts)
+    except ValidationError as error:
+        raise ConfigError(
+            f"Configuration in {directory / ASSESS_DIRNAME} failed validation:\n{error}"
+        ) from error
+
+
+def load_assess_config(config: Config) -> AssessConfig:
+    """Return the assessment policy, read only when an assessment asks for it.
+
+    Every command loads the rest of the configuration, and none of them should
+    pay for the policy of a feature it is not using.
+    """
+    return _load_assess(config.root, config.defaults_root)
+
+
 def clear_cache() -> None:
     """Forget every cached configuration. Used by the test suite."""
     _load_cached.cache_clear()
+    _load_assess.cache_clear()
 
 
 #: Header written above a configuration file entrascope maintains itself, so

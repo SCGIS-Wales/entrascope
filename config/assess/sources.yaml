@@ -1,0 +1,442 @@
+# Every Microsoft Graph source the posture assessment reads: where it is, what
+# it needs, and how its payload maps onto the store. See
+# docs/steering/assessment.md.
+
+collection:
+  # Run folders. Falls under the owner only rule that covers ~/.entra.
+  directory: ~/.entra/assess
+  directory_mode: "0700"
+  file_mode: "0600"
+  # Microsoft Graph accepts twenty sub requests in one batch and no more.
+  batch_size: 20
+  # Whole batches, or whole collections, in flight at once.
+  concurrency: 4
+  max_retries: 5
+  retry_delay_seconds: 2
+  max_delay_seconds: 120
+  # Statuses worth asking again about, inside a batch. The SDK handles its own.
+  retry_statuses: [429, 500, 502, 503, 504]
+  # Pages read from any one collection before it is called truncated.
+  max_pages: 1000
+  # How long one name may take to resolve, and how many are asked at once.
+  dns_timeout_seconds: 3
+  dns_workers: 16
+
+# What a refusal means. A code listed here says the tenant lacks the licence,
+# which is a different answer from a missing permission.
+unlicensed_codes:
+  - Authentication_RequestFromNonPremiumTenantOrB2CTenant
+  - Authentication_RequestFromUnsupportedUserRole
+unlicensed_phrases:
+  - premium license
+  - premium licence
+  - not licensed
+
+# The export agreed with the Unity Deploy team. An entry without an app_id is
+# refused, because a unique name can be set by whoever creates an application.
+unity_inventory:
+  list_key: applications
+  app_id: appId
+  unique_name: uniqueName
+  tenant_id: tenantId
+  company_app_id: applicationId
+
+# phase      the phase of the assessment that reads it
+# path       below the versioned root; {id} is filled from the set named in per
+# per        own_applications, holders, resources or people: one call for each
+# single     the answer is one object rather than a collection
+# canary     read, one page only, by the preflight
+# columns    store column on the left, Graph property path on the right
+sources:
+  organization:
+    phase: 0
+    path: /organization
+    query: {$select: "id,displayName"}
+    permission: Organization.Read.All
+    canary: true
+  subscribed_skus:
+    phase: 0
+    path: /subscribedSkus
+    permission: Organization.Read.All
+    canary: true
+  # What the assessor itself holds, so that a write permission on any resource
+  # refuses the run and not only one on Microsoft Graph.
+  assessor_assignments:
+    phase: 0
+    path: /servicePrincipals/{id}/appRoleAssignments
+    per: assessor
+    permission: Application.Read.All
+    columns: {role_id: appRoleId, resource_id: resourceId, resource_name: resourceDisplayName}
+  assessor_resources:
+    phase: 0
+    path: /servicePrincipals/{id}
+    query: {$select: "id,displayName,appRoles"}
+    per: assessor
+    single: true
+    permission: Application.Read.All
+    columns: {resource_id: id, app_roles: appRoles}
+  assessor_roles:
+    phase: 0
+    path: /roleManagement/directory/roleAssignments
+    query: {$filter: "principalId eq '{id}'"}
+    per: assessor
+    permission: RoleManagement.Read.Directory
+    columns: {role_id: roleDefinitionId}
+
+  applications:
+    phase: 1
+    path: /applications
+    query: {$top: "999"}
+    permission: Application.Read.All
+    canary: true
+    columns:
+      object_id: id
+      app_id: appId
+      display_name: displayName
+      unique_name: uniqueName
+      created: createdDateTime
+      audience: signInAudience
+      identifier_uris: identifierUris
+      token_version: api.requestedAccessTokenVersion
+      lock_enabled: servicePrincipalLockConfiguration.isEnabled
+      web_redirect_uris: web.redirectUris
+      spa_redirect_uris: spa.redirectUris
+      public_redirect_uris: publicClient.redirectUris
+      implicit_access_token: web.implicitGrantSettings.enableAccessTokenIssuance
+      implicit_id_token: web.implicitGrantSettings.enableIdTokenIssuance
+      public_client: isFallbackPublicClient
+      app_roles: appRoles
+      scopes: api.oauth2PermissionScopes
+      preauthorised: api.preAuthorizedApplications
+      required_access: requiredResourceAccess
+      secrets: passwordCredentials
+      certificates: keyCredentials
+  service_principals:
+    phase: 1
+    path: /servicePrincipals
+    query:
+      $top: "999"
+      $select: >-
+        id,appId,displayName,createdDateTime,servicePrincipalType,appOwnerOrganizationId,accountEnabled,appRoleAssignmentRequired,signInAudience,preferredSingleSignOnMode,replyUrls,servicePrincipalNames,appRoles,oauth2PermissionScopes,passwordCredentials,keyCredentials
+    permission: Application.Read.All
+    canary: true
+    columns:
+      object_id: id
+      app_id: appId
+      display_name: displayName
+      created: createdDateTime
+      sp_type: servicePrincipalType
+      owner_tenant_id: appOwnerOrganizationId
+      enabled: accountEnabled
+      assignment_required: appRoleAssignmentRequired
+      audience: signInAudience
+      sso_mode: preferredSingleSignOnMode
+      reply_urls: replyUrls
+      names: servicePrincipalNames
+      app_roles: appRoles
+      scopes: oauth2PermissionScopes
+      secrets: passwordCredentials
+      certificates: keyCredentials
+  security_attributes:
+    phase: 1
+    path: /servicePrincipals
+    query: {$top: "999", $select: "id,customSecurityAttributes"}
+    permission: CustomSecAttributeAssignment.Read.All
+    canary: true
+    # Graph answers 200 with null when the permission is missing, so an answer
+    # holding no attribute at all proves nothing by itself.
+    ambiguous_when_empty: customSecurityAttributes
+    columns:
+      object_id: id
+      attributes: customSecurityAttributes
+  deleted_applications:
+    phase: 1
+    path: /directory/deletedItems/microsoft.graph.application
+    permission: Application.Read.All
+    columns:
+      object_id: id
+      app_id: appId
+      display_name: displayName
+      deleted: deletedDateTime
+  deleted_service_principals:
+    phase: 1
+    path: /directory/deletedItems/microsoft.graph.servicePrincipal
+    permission: Application.Read.All
+    columns:
+      object_id: id
+      app_id: appId
+      display_name: displayName
+      deleted: deletedDateTime
+
+  application_owners:
+    phase: 3
+    path: /applications/{id}/owners
+    query: {$select: "id,displayName,appId"}
+    per: own_applications
+    permission: Application.Read.All
+    columns: {owner_id: id, owner_name: displayName, owner_type: "@odata.type"}
+  service_principal_owners:
+    phase: 3
+    path: /servicePrincipals/{id}/owners
+    query: {$select: "id,displayName,appId"}
+    per: holders
+    permission: Application.Read.All
+    columns: {owner_id: id, owner_name: displayName, owner_type: "@odata.type"}
+
+  federated_credentials:
+    phase: 4
+    path: /applications/{id}/federatedIdentityCredentials
+    per: own_applications
+    permission: Application.Read.All
+    columns:
+      key_id: id
+      label: name
+      issuer: issuer
+      subject: subject
+  credential_activity:
+    phase: 4
+    path: /reports/appCredentialSignInActivities
+    beta: true
+    permission: AuditLog.Read.All
+    canary: true
+    columns:
+      key_id: keyId
+      app_id: appId
+      origin: credentialOrigin
+      last_use: signInActivity.lastSignInDateTime
+  app_management_policy:
+    phase: 4
+    path: /policies/defaultAppManagementPolicy
+    single: true
+    permission: Policy.Read.All
+    canary: true
+  app_management_policy_beta:
+    phase: 4
+    path: /policies/defaultAppManagementPolicy
+    beta: true
+    single: true
+    permission: Policy.Read.All
+
+  app_role_assignments:
+    phase: 5
+    path: /servicePrincipals/{id}/appRoleAssignments
+    per: holders
+    permission: Application.Read.All
+    columns: &assignment
+      assignment_id: id
+      role_id: appRoleId
+      principal_id: principalId
+      principal_name: principalDisplayName
+      principal_type: principalType
+      resource_id: resourceId
+      resource_name: resourceDisplayName
+      created: createdDateTime
+  app_role_assigned_to:
+    phase: 5
+    path: /servicePrincipals/{id}/appRoleAssignedTo
+    query: {$top: "999"}
+    per: resources
+    permission: Application.Read.All
+    columns: *assignment
+  delegated_grants:
+    phase: 5
+    path: /oauth2PermissionGrants
+    permission: DelegatedPermissionGrant.Read.All
+    canary: true
+    columns:
+      grant_id: id
+      client_id: clientId
+      resource_id: resourceId
+      consent_type: consentType
+      principal_id: principalId
+      scope: scope
+  role_assignments:
+    phase: 5
+    path: /roleManagement/directory/roleAssignments
+    query: {$expand: principal}
+    permission: RoleManagement.Read.Directory
+    canary: true
+    columns: &role_holder
+      assignment_id: id
+      role_id: roleDefinitionId
+      principal_id: principalId
+      principal_name: principal.displayName
+      principal_type: "principal.@odata.type"
+      scope: directoryScopeId
+  role_eligibility:
+    phase: 5
+    path: /roleManagement/directory/roleEligibilitySchedules
+    query: {$expand: principal}
+    permission: RoleEligibilitySchedule.Read.Directory
+    licence: P2
+    canary: true
+    columns: *role_holder
+  memberships:
+    phase: 5
+    path: /servicePrincipals/{id}/transitiveMemberOf
+    per: holders
+    permission: GroupMember.Read.All
+    columns: {group_id: id, group_name: displayName, kind: "@odata.type"}
+  owned_objects:
+    phase: 5
+    path: /servicePrincipals/{id}/ownedObjects
+    query: {$select: "id,displayName,appId"}
+    per: holders
+    permission: Application.Read.All
+    columns:
+      owned_id: id
+      owned_name: displayName
+      owned_type: "@odata.type"
+      owned_app_id: appId
+  users:
+    phase: 5
+    path: /users/{id}
+    query: {$select: "id,displayName,userPrincipalName,accountEnabled,userType"}
+    per: people
+    single: true
+    permission: User.Read.All
+    columns:
+      user_id: id
+      display_name: displayName
+      principal_name: userPrincipalName
+      enabled: accountEnabled
+      user_type: userType
+
+  sign_in_activity:
+    phase: 8
+    path: /reports/servicePrincipalSignInActivities
+    beta: true
+    permission: AuditLog.Read.All
+    canary: true
+    columns:
+      app_id: appId
+      last_activity: lastSignInActivity.lastSignInDateTime
+      delegated_client: delegatedClientSignInActivity.lastSignInDateTime
+      delegated_resource: delegatedResourceSignInActivity.lastSignInDateTime
+      application_client: applicationAuthenticationClientSignInActivity.lastSignInDateTime
+      application_resource: applicationAuthenticationResourceSignInActivity.lastSignInDateTime
+  sign_in_sources:
+    phase: 8
+    path: /auditLogs/signIns
+    beta: true
+    query:
+      $filter: signInEventTypes/any(t:t eq 'servicePrincipal')
+      $top: "999"
+    # Recent addresses are context, not evidence of absence, so a few pages do.
+    max_pages: 5
+    permission: AuditLog.Read.All
+    licence: P1
+    canary: true
+    columns: {app_id: appId, address: ipAddress, seen: createdDateTime}
+
+  conditional_access_policies:
+    phase: 9
+    path: /identity/conditionalAccess/policies
+    permission: Policy.Read.All
+    canary: true
+    columns:
+      policy_id: id
+      display_name: displayName
+      state: state
+      conditions: conditions
+      grant_controls: grantControls
+      session_controls: sessionControls
+  named_locations:
+    phase: 9
+    path: /identity/conditionalAccess/namedLocations
+    permission: Policy.Read.All
+    columns: {location_id: id, display_name: displayName}
+  risky_service_principals:
+    phase: 9
+    path: /identityProtection/riskyServicePrincipals
+    permission: IdentityRiskyServicePrincipal.Read.All
+    licence: Workload Identities Premium
+    canary: true
+    columns:
+      object_id: id
+      app_id: appId
+      risk_state: riskState
+      risk_level: riskLevel
+  recommendations:
+    phase: 9
+    path: /directory/recommendations
+    beta: true
+    permission: DirectoryRecommendations.Read.All
+    canary: true
+    columns:
+      recommendation_id: id
+      kind: recommendationType
+      title: displayName
+      status: status
+      priority: priority
+  authorization_policy:
+    phase: 9
+    path: /policies/authorizationPolicy
+    single: true
+    permission: Policy.Read.All
+    canary: true
+    columns:
+      may_create_apps: defaultUserRolePermissions.allowedToCreateApps
+      consent_policies: defaultUserRolePermissions.permissionGrantPoliciesAssigned
+
+  role_definitions:
+    phase: 10
+    path: /roleManagement/directory/roleDefinitions
+    permission: RoleManagement.Read.Directory
+    canary: true
+    columns:
+      role_id: id
+      display_name: displayName
+      built_in: isBuiltIn
+      permissions: rolePermissions
+  creation_events:
+    phase: 10
+    path: /auditLogs/directoryAudits
+    query:
+      $filter: >-
+        activityDisplayName eq 'Add application' or activityDisplayName eq 'Add service principal'
+    permission: AuditLog.Read.All
+    columns:
+      event_id: id
+      activity: activityDisplayName
+      at: activityDateTime
+      by_app_id: initiatedBy.app.appId
+      by_principal_id: initiatedBy.app.servicePrincipalId
+      by_user_id: initiatedBy.user.id
+      targets: targetResources
+
+# Properties read inside a payload rather than from the top of one.
+nested:
+  credential:
+    key_id: keyId
+    label: displayName
+    start: startDateTime
+    end: endDateTime
+    usage: usage
+    type: type
+    thumbprint: customKeyIdentifier
+  permission:
+    permission_id: id
+    value: value
+    name: displayName
+    admin_name: adminConsentDisplayName
+    enabled: isEnabled
+    member_types: allowedMemberTypes
+    consent: type
+  required_access: {resource_app_id: resourceAppId, entries: resourceAccess}
+  required_entry: {permission_id: id, kind: type}
+  preauthorised:
+    app_id: appId
+    permission_ids: delegatedPermissionIds
+  role_permission: {actions: allowedResourceActions}
+  app_policy:
+    enabled: isEnabled
+    application: applicationRestrictions
+    service_principal: servicePrincipalRestrictions
+    secrets: passwordCredentials
+    certificates: keyCredentials
+    restriction: restrictionType
+    state: state
+    lifetime: maxLifetime
+  sku: {plans: servicePlans, plan: servicePlanName, status: provisioningStatus}
+  tenant: {tenant_id: id, display_name: displayName}
