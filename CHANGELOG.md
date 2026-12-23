@@ -12,6 +12,7 @@ versioning.
   says who the assessment runs as, what the tenant is licensed for and which
   sources can be read, and refuses an application identity that holds any
   permission able to change something. It needs `entrascope[assess]`.
+- The README lists every permission the assessment needs, and how to grant them.
 - `entrascope assess collect` reads the tenant into a private run folder, and
   `entrascope assess analyse` judges it offline. `assess findings` says what
   each application must change and `assess credentials` lists every credential

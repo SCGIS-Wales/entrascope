@@ -14,6 +14,7 @@ import click
 import pytest
 
 from entrascope.cli import cli
+from entrascope.config import Config
 from tests.conftest import REPO_ROOT
 
 #: A line inside a fenced block that invokes this tool.
@@ -197,3 +198,17 @@ def test_the_readme_does_not_promise_an_extra_that_is_not_needed() -> None:
     """The servers are part of the ordinary install, and saying otherwise sends
     somebody to add something they already have."""
     assert "pip install 'entrascope[mcp]'" not in readme()
+
+
+def test_the_readme_grants_exactly_what_the_assessment_needs(
+    config: Config,
+) -> None:
+    """Somebody consents to this list, so one too many matters as well."""
+    body = readme()
+    start = body.index("#### Permissions the assessment needs")
+    section = body[start : body.index("\n### ", start)]
+    wanted = config.capabilities.assess.permissions
+    listed = re.findall(r"^\| `([\w.]+)` \|", section, re.MULTILINE)
+    granted = re.findall(r"([0-9a-f-]{36})=Role", section)
+    assert sorted(listed) == sorted(item.name for item in wanted)
+    assert sorted(granted) == sorted(item.app_role_id for item in wanted)
