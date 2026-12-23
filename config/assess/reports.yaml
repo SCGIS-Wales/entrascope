@@ -14,6 +14,64 @@ documents:
   custom-policies: {view: policies, formats: [csv, markdown]}
   retirement: {view: retirement, formats: [csv, markdown]}
 
+# What is compared between two runs. key says which rows are the same thing,
+# shown names it for a person, and compared lists what is watched for change.
+# Nothing is compared when a source in needs was not read whole in both runs.
+drift:
+  applications:
+    needs: [applications, service_principals]
+    key: [app_id]
+    shown: [display_name]
+    compared: [enabled, provenance, audience, assignment_required]
+    query: >-
+      SELECT app_id, display_name, enabled, provenance, audience,
+      assignment_required FROM subject WHERE assessed = 1
+  owners:
+    needs: [application_owners, service_principal_owners]
+    key: [object_id, owner_id]
+    shown: [display_name, owner_name]
+    query: >-
+      SELECT o.app_id, o.object_id, o.owner_id, o.owner_name, s.display_name
+      FROM owner o JOIN subject s ON s.app_id = o.app_id
+  credentials:
+    needs: [applications, service_principals, federated_credentials]
+    key: [object_id, key_id, kind]
+    shown: [display_name, kind, label]
+    compared: [state]
+    query: >-
+      SELECT c.app_id, c.object_id, c.key_id, c.kind, c.label, c.state,
+      s.display_name FROM credential c JOIN subject s ON s.app_id = c.app_id
+  permissions:
+    needs: [applications, service_principals, app_role_assignments, app_role_assigned_to, delegated_grants, role_assignments, role_eligibility, memberships, owned_objects]
+    key: [app_id, holder_id, form, resource_id, permission_id, permission, principal_id, scope]
+    shown: [holder, form, resource, permission, principal]
+    query: >-
+      SELECT holder_app_id AS app_id, holder_id, holder, form, resource_id,
+      resource, permission_id, permission, principal_id, principal, scope
+      FROM permission_grant WHERE form <> 'declared only'
+  powers:
+    needs: [applications, service_principals, app_role_assignments, delegated_grants, role_definitions, role_assignments, role_eligibility, memberships, owned_objects, application_owners, service_principal_owners]
+    key: [identity_id, power]
+    shown: [identity, power]
+    query: >-
+      SELECT DISTINCT app_id, identity_id, identity, power FROM power
+  conditional access:
+    needs: [conditional_access_policies, service_principals]
+    key: [app_id, role]
+    shown: [display_name, role]
+    compared: [state, controls]
+    query: >-
+      SELECT c.app_id, c.role, c.state, c.controls, s.display_name
+      FROM ca_coverage c JOIN subject s ON s.app_id = c.app_id
+  custom policies:
+    needs: [claims_policies, claims_policy_targets, token_lifetime_policies, token_lifetime_policy_targets, token_issuance_policies, token_issuance_policy_targets, home_realm_policies, home_realm_policy_targets, app_management_policies, app_management_policy_targets, consent_policies]
+    key: [kind, policy_id, app_id, object_id]
+    shown: [kind, name]
+    compared: [settings]
+    query: >-
+      SELECT kind, policy_id, name, app_id, object_id, settings
+      FROM attached_policy
+
 # The tables of the summary, in order.
 summary:
   - title: Identities that can create identities
@@ -218,7 +276,7 @@ views:
   policies:
     title: Custom policies and what they put at risk
     noun: policies
-    needs: [claims_policies, claims_policy_targets, token_lifetime_policies, token_lifetime_policy_targets, token_issuance_policies, token_issuance_policy_targets, home_realm_policies, home_realm_policy_targets, app_management_policies, app_management_policy_targets, consent_policies]
+    needs: [applications, app_role_assignments, delegated_grants, role_assignments, role_eligibility, role_definitions, memberships, owned_objects, claims_policies, claims_policy_targets, token_lifetime_policies, token_lifetime_policy_targets, token_issuance_policies, token_issuance_policy_targets, home_realm_policies, home_realm_policy_targets, app_management_policies, app_management_policy_targets, consent_policies]
     columns: [application, kind, policy, risk, weaknesses, grants, highest_tier]
     query: |
       SELECT CASE WHEN p.app_id = '' THEN 'every application'
@@ -228,13 +286,14 @@ views:
              CASE WHEN p.weaknesses = '[]' THEN 'none found'
                   WHEN p.weaknesses LIKE '%"unreadable"%' THEN 'unknown'
                   WHEN p.app_id = '' OR r.sensitive = 1 THEN 'high'
+                  WHEN r.unread <> '[]' THEN 'unknown'
                   WHEN r.grants > 0 OR r.offers > 0 THEN 'medium'
                   ELSE 'low' END AS risk,
              COALESCE((SELECT GROUP_CONCAT(w.detail, ' ') FROM policy_risk w
                        WHERE w.policy_id = p.policy_id AND w.app_id = p.app_id
                          AND w.object_id = p.object_id), '') AS weaknesses,
              r.grants, r.offers, r.highest_tier, r.highest_level, r.powers,
-             r.permissions, p.settings
+             r.permissions, r.unread, p.settings
       FROM attached_policy p LEFT JOIN subject s ON s.app_id = p.app_id
       LEFT JOIN reach r ON r.app_id = p.app_id
       ORDER BY CASE risk WHEN 'high' THEN 0 WHEN 'unknown' THEN 1

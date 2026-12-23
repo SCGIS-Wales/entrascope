@@ -301,6 +301,7 @@ TABLES: dict[str, tuple[str, ...]] = {
         "powers",
         "sensitive",
         "permissions",
+        "unread",
     ),
     "retirement": (
         "app_id",
@@ -470,6 +471,12 @@ def find_run(
             f"There is no finished run{whose} under {root}.\n"
             "  Collect one with:  entrascope assess collect"
         )
+    tenants = sorted({item.parent.name for item in runs})
+    if len(tenants) > 1:
+        raise ConfigError(
+            f"There are runs of {len(tenants)} tenants here: {', '.join(tenants)}.\n"
+            "  Say which one is meant with:  --tenant <tenant id>"
+        )
     chosen = runs[-1:] if run == LATEST else [item for item in runs if item.name == run]
     if not chosen:
         raise ConfigError(
@@ -616,6 +623,12 @@ def select(
         names = [item[0] for item in cursor.description]
         return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
     except sqlite3.Error as error:
+        if "no such" in str(error):
+            raise ConfigError(
+                f"This run does not hold what was asked for: {error}. An older "
+                "version may have analysed it.\n"
+                "  Analyse it again with:  entrascope assess analyse --run <run>"
+            ) from error
         raise ConfigError(
             f"A query in config/assess failed: {error}\n{query.strip()}"
         ) from error

@@ -855,6 +855,7 @@ Examples:
   entrascope assess coverage --state uncovered
   entrascope assess policies --risk high      custom policies and what they risk
   entrascope assess retirement                test and temporary applications
+  entrascope assess drift                     what changed since the last run
   entrascope assess report --out ./reports    registers, sheets and evidence
   entrascope assess decide --consumer APP12540 --producer APP02830 \\
     --permission documents.read --type role
@@ -3487,6 +3488,87 @@ def assess_report(
     show(file_rows(written), settings, f"Run {folder.name}", ("file", "bytes"), "files")
 
 
+@assess.command("drift")
+@run_option
+@tenant_option
+@click.option(
+    "--since",
+    default=None,
+    help="The earlier run. The one before is used when this is left out.",
+)
+@click.pass_context
+@handled
+def assess_drift(
+    context: click.Context, run: str, tenant: str | None, since: str | None
+) -> None:
+    """Show what changed between two runs of a tenant.
+
+    Anything a source could not be read for in either run is not compared, and
+    is said to be so.
+    """
+    from entrascope.assess.drift import drift
+
+    settings = settings_of(context)
+    config: Config = settings["config"]
+    folder = run_folder(config, run, tenant)
+    earlier = run_folder(config, since, folder.parent.name) if since else None
+    found = drift(folder, config, earlier)
+    if settings["output"] != "table":
+        show_yaml(found, config, settings["output"])
+        return
+    show(
+        found["changes"],
+        settings,
+        f"From {found['from_run']} to {found['to_run']}",
+        ("what", "change", "which", "before", "after"),
+        "changes",
+    )
+    if found["not_compared"]:
+        show(
+            found["not_compared"],
+            settings,
+            "Not compared",
+            ("what", "reason"),
+            "comparisons",
+        )
+
+
+@assess.command("export")
+@run_option
+@tenant_option
+@click.option(
+    "--to",
+    "target",
+    type=click.Choice(("servicenow", "splunk")),
+    required=True,
+    help="The system the file is for.",
+)
+@click.option(
+    "--out",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=Path("reports"),
+    show_default=True,
+    help="Where to write. Each run gets its own folder inside it.",
+)
+@click.pass_context
+@handled
+def assess_export(
+    context: click.Context, run: str, tenant: str | None, target: Any, out: Path
+) -> None:
+    """Write requests for ServiceNow or events for Splunk to a file.
+
+    Nothing is sent. Load the file with whatever you use for that system.
+    """
+    from entrascope.assess.exports import write_export
+    from entrascope.assess.reports import file_rows
+
+    settings = settings_of(context)
+    config: Config = settings["config"]
+    folder = run_folder(config, run, tenant)
+    written = write_export(folder, config, target, out)
+    show(file_rows(written), settings, f"Run {folder.name}", ("file", "bytes"), "files")
+
+
 @assess.command("decide")
 @run_option
 @tenant_option
@@ -3531,7 +3613,8 @@ def assess_decide(
             found["reasons"]
             or [{"rule": found["rule"], "detail": "Nothing stands in the way."}],
             settings,
-            f"{found['decision'].capitalize()}: {found['permission']['value']}",
+            f"{found['decision'].capitalize()}: {found['permission']['value']}, "
+            f"tenant {found['tenant_id']}, run {found['run_id']}",
             ("rule", "detail", "action"),
             "reasons",
         )

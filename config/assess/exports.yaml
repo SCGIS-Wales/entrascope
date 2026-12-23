@@ -1,0 +1,29 @@
+# The files written for ServiceNow and Splunk. Nothing is sent. Whoever owns
+# those systems loads them.
+
+servicenow:
+  file: servicenow-requests.json
+  # Severities worth a request. Each application gets one request at most.
+  severities: [error]
+  # One line of the description for each finding.
+  line: "{check_id} {title}\n{detail}\nAction: {action}\n"
+  # Fields of the request, by their name in ServiceNow. The values may use
+  # tenant_id, run_id, collected_at, application, company_app_id, app_id, count,
+  # findings and correlation_id. The last is the same for an application in
+  # every run, so it can be used to update a request instead of adding one.
+  fields:
+    correlation_id: "{correlation_id}"
+    short_description: "Entra application {application}: {count} findings to remediate"
+    description: "Application {application} {company_app_id}\nAppId {app_id}\nTenant {tenant_id}, run {run_id}\n\n{findings}"
+    category: Security
+    subcategory: Identity
+
+splunk:
+  file: splunk-events.jsonl
+  source: entrascope
+  # The views written as events, and the source type of each.
+  views:
+    findings: entrascope:finding
+    credentials: entrascope:credential
+    policies: entrascope:policy
+    retirement: entrascope:retirement

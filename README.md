@@ -212,7 +212,10 @@ entrascope assess creators
 entrascope assess coverage --state uncovered
 entrascope assess policies --risk high
 entrascope assess retirement --verdict retire
+entrascope assess drift
 entrascope assess report --out ./reports
+entrascope assess export --to servicenow --out ./reports
+entrascope assess export --to splunk --out ./reports
 entrascope assess decide --consumer APP12540 --producer APP02830 --permission documents.read --type role
 ```
 
@@ -235,6 +238,9 @@ Policies lists the custom policies attached to applications and weighs each
 against every permission the application holds or offers. Retirement lists
 applications named test, temp, delete and the like, and says from their
 recorded use whether each should go.
+
+Drift shows what changed since the run before. Export writes requests for
+ServiceNow or events for Splunk to a file, and sends nothing.
 
 Report writes the registers, one action sheet for each AppID, a summary and an
 evidence pack, all readable by you alone. They map the weaknesses of a tenant,

@@ -31,15 +31,48 @@ class Judgement(NamedTuple):
     reason: str
 
 
+def harmless_spans(name: str, word: str, names: RetirementNames) -> list[range]:
+    """Return where a name holds a harmless word that has this one inside it.
+
+    Case joins words, so the attest in ChatTest is the end of one word and the
+    start of another. A harmless word has to lie inside one word of the name.
+    It may follow other letters only where it starts with the telling word, as
+    template does, because emailtemplate cannot be read another way.
+    """
+    lowered = name.lower()
+    starts = {item.start() for item in WORD.finditer(name)}
+    found = []
+    for other in names.harmless:
+        if word not in other:
+            continue
+        for item in re.finditer(re.escape(other), lowered):
+            joined = any(item.start() < edge < item.end() for edge in starts)
+            begins = item.start() in starts or other.startswith(word)
+            if begins and not joined:
+                found.append(range(item.start(), item.end()))
+    return found
+
+
 def telling_words(name: str, names: RetirementNames) -> list[str]:
     """Return the words in a name that suggest it is temporary, in any case."""
-    lowered = name.lower()
-    for word in names.harmless:
-        lowered = lowered.replace(word, " ")
+
+    def inside(word: str) -> bool:
+        spans = harmless_spans(name, word, names)
+        return any(
+            not any(item.start() in span for span in spans)
+            for item in re.finditer(re.escape(word), name.lower())
+        )
+
     whole = {item.lower() for item in WORD.findall(name)}
     return [
-        *(word for word in names.words if word in lowered),
-        *(word for word in names.whole_words if word in whole),
+        *(word for word in names.words if inside(word)),
+        *(
+            word
+            for word in names.whole_words
+            if word in whole
+            # Capitals run into the next word, as in POCapp.
+            or re.search(rf"(?<![A-Z]){word.upper()}(?![A-Z])", name)
+        ),
     ]
 
 
@@ -99,7 +132,15 @@ def retirement_rows(
         words = telling_words(subject["display_name"], names)
         if not words or subject["class"] == FIRST_PARTY:
             continue
-        found = judged(used[app_id], activity_read, thresholds)
+        elsewhere = not subject["single_tenant"] and not subject["service_principal_id"]
+        found = (
+            Judgement(
+                "usage not assessed",
+                "Other tenants may use it, and it has no service principal here.",
+            )
+            if elsewhere
+            else judged(used[app_id], activity_read, thresholds)
+        )
         last = parse_timestamp(used[app_id]["last_activity"])
         rows.append(
             {

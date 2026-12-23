@@ -134,7 +134,12 @@ application permission, delegated grant, directory role, group and offered
 permission is counted, and the policies view lists them all. The same weakness
 is high on an application with a tier 0 grant, an admin level or a power over
 other identities, medium on one that holds or offers anything, and low on the
-rest. A definition nobody can read is unknown and never a pass.
+rest. A definition nobody can read is unknown and never a pass. So is the risk
+of a policy on an application whose permissions could not all be read.
+
+A consent policy open to any application is reported when it allows every
+permission, or names one that is tier 0 or confers a power. Naming a resource
+or asking for a verified publisher does not clear it.
 
 Reading consent policies needs `Policy.Read.PermissionGrant`, which
 `Policy.Read.All` does not cover.
@@ -152,6 +157,9 @@ Everything but the service principals of Microsoft is considered.
 | in use | It was active within `dormant_days`, whatever its name says |
 | too new to say | It was created within `dormant_days` |
 | usage not assessed | The activity report could not be read |
+
+An application that other tenants may use, with no service principal here, is
+always usage not assessed.
 
 Entra records the last sign in and not the first, so an application last used
 within `trial_days` of its creation is described as looking like a trial. That
@@ -174,7 +182,9 @@ have the licence for it. It is still reported as not assessed.
 
 ## Tools
 
-The assessment tools answer from stored runs and need no credential. The local
+The assessment tools answer from stored runs and need no credential. A tool
+that lists rows returns them as `result`, and beside them `caveats`, which
+names every source that was not read whole. The local
 server always has them. The remote server has them only when `assess.enabled`
 is set in `server.yaml`, and then only a caller whose token carries the app
 role named there can see or call them.
@@ -185,6 +195,33 @@ role named there can see or call them.
 observed. The state of a finding is worked out from that every time, so the
 order in which runs are analysed does not matter. A finding closes when a later
 run looked and did not find it. A run that could not look closes nothing.
+
+Where this machine holds runs of several tenants, every command that reads one
+asks for `--tenant`. The newest run might be of another tenant than the one
+that was meant.
+
+## Operating it
+
+Run it on a schedule with whatever the machine already has, such as cron, a
+systemd timer or a pipeline, once for each tenant and under an identity that
+can only read. entrascope has no scheduler of its own.
+
+```text
+entrascope assess collect
+entrascope assess drift --output json
+entrascope assess export --to servicenow --out ./reports
+entrascope assess export --to splunk --out ./reports
+```
+
+A comparison is left out when a source it needs was not read whole in both
+runs, and `not_compared` says which. Otherwise one refused source would look
+like every grant in the tenant being taken away.
+
+ServiceNow gets one request for each application with a finding of a severity
+listed in `config/assess/exports.yaml`. Its correlation identifier stays the
+same from run to run. Splunk gets one event on each line, in the form its HTTP
+event collector takes. Neither file is sent anywhere, and both are as
+confidential as the run.
 
 ## The Graph SDK
 

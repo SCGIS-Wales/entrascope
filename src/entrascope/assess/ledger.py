@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS seen (
     run_id TEXT, collected_at TEXT, check_id TEXT, object_id TEXT, item TEXT,
     app_id TEXT
 );
-CREATE TABLE IF NOT EXISTS unseen (run_id TEXT, check_id TEXT, object_id TEXT);
+CREATE TABLE IF NOT EXISTS unseen (run_id TEXT, check_id TEXT, app_id TEXT);
 CREATE TABLE IF NOT EXISTS looked (run_id TEXT PRIMARY KEY, collected_at TEXT);
 """
 
@@ -40,7 +40,7 @@ def record(
     run_id: str,
     collected_at: str,
     findings: Iterable[Mapping[str, Any]],
-    unjudged: Iterable[Mapping[str, Any]],
+    blind: Iterable[Mapping[str, Any]],
     settings: CollectionSettings,
 ) -> None:
     """Replace what one run observed."""
@@ -71,7 +71,7 @@ def record(
             )
             connection.executemany(
                 "INSERT INTO unseen VALUES (?, ?, ?)",
-                [(run_id, row["check_id"], row["object_id"]) for row in unjudged],
+                [(run_id, row["check_id"], row["app_id"]) for row in blind],
             )
 
 
@@ -85,7 +85,9 @@ def replay(
     for row in seen:
         key = (row["check_id"], row["object_id"], row["item"])
         by_run.setdefault(row["run_id"], {})[key] = row["app_id"]
-    blind = {(row["run_id"], row["check_id"], row["object_id"]) for row in unseen}
+    # By application, because a finding may be about its registration or about
+    # its service principal, and a gap is about both.
+    blind = {(row["run_id"], row["check_id"], row["app_id"]) for row in unseen}
     entries: dict[Key, Row] = {}
     for run in sorted(runs, key=lambda item: str(item["run_id"])):
         run_id, when = run["run_id"], run["collected_at"]
@@ -108,7 +110,7 @@ def replay(
             if (
                 key not in found
                 and entry["state"] == "open"
-                and (run_id, key[0], key[1]) not in blind
+                and (run_id, key[0], entry["app_id"]) not in blind
             ):
                 entries[key] = {**entry, "state": "remediated", "closed_run": run_id}
     return entries

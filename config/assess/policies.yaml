@@ -78,6 +78,19 @@ consent_action: 'microsoft\.directory/servicePrincipals/managePermissionGrantsFo
 # The values of a condition that hold nothing back.
 unlimited: [all, any]
 
+# Everything an application can do is worked out from these. Where one was not
+# read whole, the risk of a policy is unknown at best.
+permission_sources:
+  - applications
+  - app_role_assignments
+  - delegated_grants
+  - role_assignments
+  - role_eligibility
+  - role_definitions
+  - memberships
+  - owned_objects
+  - tiering_dataset
+
 # Names that suggest an application was never meant to stay. The name puts it on
 # the list and nothing more. Whether it was used decides what is said about it.
 retirement:
@@ -108,7 +121,8 @@ retirement:
     - sample
     - remove
     - old
-  # Words that hold one of the above and mean something else.
+  # Words that hold one of the above and mean something else. They count only
+  # as a word of the name, so the two halves of ChatTest are not an attest.
   harmless:
     - latest
     - greatest
