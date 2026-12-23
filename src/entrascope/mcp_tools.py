@@ -680,6 +680,25 @@ def register_assess_tools(
         return list(payload(rows, config))
 
     @server.tool(
+        name="assess_drift",
+        auth=auth,
+        description=(
+            "Show what changed between two stored runs of a tenant: "
+            "applications, owners, credentials, permissions, powers, "
+            "Conditional Access and custom policies. Leave since out to compare "
+            "with the run before. not_compared lists what could not be read."
+        ),
+    )
+    def assess_drift(
+        run: str = LATEST, tenant: str | None = None, since: str | None = None
+    ) -> dict[str, Any]:
+        from entrascope.assess.drift import drift
+
+        later = folder(run, tenant)
+        earlier = folder(since, later.parent.name) if since else None
+        return dict(payload(drift(later, config, earlier), config))
+
+    @server.tool(
         name="assess_decision",
         auth=auth,
         description=(
@@ -732,6 +751,7 @@ COMMAND_TOOLS: dict[str, str] = {
     "assess coverage": "assess_coverage",
     "assess policies": "assess_policies",
     "assess retirement": "assess_retirement",
+    "assess drift": "assess_drift",
     "assess decide": "assess_decision",
 }
 
@@ -752,6 +772,10 @@ NOT_EXPOSED: dict[str, str] = {
     "assess analyse": "Writes to this machine. The tools read the result.",
     "assess report": (
         "Writes files to the machine. The assessment tools give the same rows."
+    ),
+    "assess export": (
+        "Writes files for ServiceNow or Splunk to the machine. The assessment "
+        "tools give the same rows."
     ),
     "attempt": (
         "Opens a browser and waits for a person to sign in to it. There is "
@@ -809,6 +833,7 @@ ASSESS_TOOLS = (
     "assess_coverage",
     "assess_policies",
     "assess_retirement",
+    "assess_drift",
     "assess_decision",
 )
 

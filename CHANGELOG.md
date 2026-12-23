@@ -27,6 +27,8 @@ versioning.
   permission its application holds or offers. `entrascope assess retirement`
   lists applications named as temporary and judges them by their use. The
   assessor now also needs `Policy.Read.PermissionGrant`.
+- `entrascope assess drift` compares two runs. `entrascope assess export`
+  writes requests for ServiceNow or events for Splunk to a file.
 - MCP tools that answer from stored assessments. The remote server leaves
   them out until `assess.enabled` is set in `config/server.yaml`, and then asks
   for an app role.

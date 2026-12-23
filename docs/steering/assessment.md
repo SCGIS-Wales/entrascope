@@ -186,6 +186,29 @@ observed. The state of a finding is worked out from that every time, so the
 order in which runs are analysed does not matter. A finding closes when a later
 run looked and did not find it. A run that could not look closes nothing.
 
+## Operating it
+
+Run it on a schedule with whatever the machine already has, such as cron, a
+systemd timer or a pipeline, once for each tenant and under an identity that
+can only read. entrascope has no scheduler of its own.
+
+```text
+entrascope assess collect
+entrascope assess drift --output json
+entrascope assess export --to servicenow --out ./reports
+entrascope assess export --to splunk --out ./reports
+```
+
+A comparison is left out when a source it needs was not read whole in both
+runs, and `not_compared` says which. Otherwise one refused source would look
+like every grant in the tenant being taken away.
+
+ServiceNow gets one request for each application with a finding of a severity
+listed in `config/assess/exports.yaml`. Its correlation identifier stays the
+same from run to run. Splunk gets one event on each line, in the form its HTTP
+event collector takes. Neither file is sent anywhere, and both are as
+confidential as the run.
+
 ## The Graph SDK
 
 `graph_sdk.py` reads raw JSON through the request adapter of the v1.0 SDK, for

@@ -616,6 +616,12 @@ def select(
         names = [item[0] for item in cursor.description]
         return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
     except sqlite3.Error as error:
+        if "no such" in str(error):
+            raise ConfigError(
+                f"This run does not hold what was asked for: {error}. An older "
+                "version may have analysed it.\n"
+                "  Analyse it again with:  entrascope assess analyse --run <run>"
+            ) from error
         raise ConfigError(
             f"A query in config/assess failed: {error}\n{query.strip()}"
         ) from error

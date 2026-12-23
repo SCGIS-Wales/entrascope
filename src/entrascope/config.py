@@ -863,12 +863,47 @@ class SummarySection(_Frozen):
     query: str
 
 
+class DriftSpec(_Frozen):
+    """One kind of thing compared between two runs."""
+
+    query: str
+    needs: tuple[str, ...]
+    key: tuple[str, ...]
+    shown: tuple[str, ...]
+    compared: tuple[str, ...] = ()
+
+
 class Reports(_Frozen):
     """What each view and register shows."""
 
     documents: dict[str, DocumentSpec]
     summary: tuple[SummarySection, ...]
+    drift: dict[str, DriftSpec]
     views: dict[str, ViewSpec]
+
+
+class ServiceNowExport(_Frozen):
+    """How a request is worded."""
+
+    file: str
+    severities: tuple[str, ...]
+    line: str
+    fields: dict[str, str]
+
+
+class SplunkExport(_Frozen):
+    """Which views are written as events."""
+
+    file: str
+    source: str
+    views: dict[str, str]
+
+
+class Exports(_Frozen):
+    """The files written for other systems."""
+
+    servicenow: ServiceNowExport
+    splunk: SplunkExport
 
 
 class AssessConfig(_Frozen):
@@ -880,6 +915,7 @@ class AssessConfig(_Frozen):
     powers: Powers
     classes: ClassRules
     policies: PolicyRules
+    exports: Exports
     checks: Checks
     reports: Reports
 
@@ -1236,6 +1272,7 @@ ASSESS_FILES = {
     "powers": "powers.yaml",
     "classes": "classes.yaml",
     "policies": "policies.yaml",
+    "exports": "exports.yaml",
     "checks": "checks.yaml",
     "reports": "reports.yaml",
 }
