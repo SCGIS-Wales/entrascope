@@ -18,6 +18,7 @@ from entrascope.mcp_tools import (
     INSTRUCTIONS,
     SERVER_NAME,
     credential_factory,
+    register_assess_tools,
     register_tools,
 )
 from entrascope.models import AuthSource
@@ -42,6 +43,7 @@ def build_server(
     # is a free function registered onto it.
     server = FastMCP(name=SERVER_NAME, instructions=INSTRUCTIONS)
     register_tools(server, settings, credential_factory(settings, requested), requested)
+    register_assess_tools(server, settings)
     log.info("local server ready", extra={"surface": SURFACE})
     return server
 

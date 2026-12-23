@@ -62,7 +62,16 @@ def test_every_object_has_a_class(run: Path) -> None:
     classes = {row["display_name"]: row["class"] for row in table(run, "subject")}
     assert classes == {
         **dict.fromkeys(
-            ("clean", "legacy", "claimed", "abandoned", "expiring", "saml", *HOLDERS),
+            (
+                "clean",
+                "legacy",
+                "claimed",
+                "abandoned",
+                "expiring",
+                "saml",
+                *HOLDERS,
+                "exposed",
+            ),
             "own-application",
         ),
         "headless": "own-registration-without-service-principal",

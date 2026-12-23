@@ -37,7 +37,7 @@ from entrascope.mcp_http import (
     rate_limit_middleware,
     server_identity,
 )
-from entrascope.mcp_tools import tool_names
+from entrascope.mcp_tools import ASSESS_TOOLS, tool_names
 from entrascope.models import ConfigError
 
 TENANT = "bc96f6fe-1111-1111-1111-111111111111"
@@ -81,6 +81,7 @@ def mint(
     scopes: str = "access_as_user",
     expires_in: int = 3600,
     subject: str = "user-1",
+    roles: tuple[str, ...] = (),
 ) -> str:
     """Mint a token carrying the claims the verifier reads."""
     now = int(time.time())
@@ -96,6 +97,8 @@ def mint(
     }
     if scopes:
         claims["scp"] = scopes
+    if roles:
+        claims["roles"] = list(roles)
     return jwt.encode(claims, private_pem, algorithm="RS256", headers={"kid": KID})
 
 
@@ -330,7 +333,7 @@ def test_a_current_client_is_answered_without_a_session(
     assert response.status_code == 200, response.text
     assert "mcp-session-id" not in response.headers
     names = {tool["name"] for tool in payload_of(response)["result"]["tools"]}
-    assert names == set(tool_names())
+    assert names == set(tool_names()) - set(ASSESS_TOOLS)
     refused = running.post(
         "/mcp", json=body, headers=current | {"Accept": headers["Accept"]}
     )
@@ -551,3 +554,69 @@ def test_a_correlation_id_from_the_wire_cannot_forge_a_log_line() -> None:
     assert "\n" not in forged
     assert forged != "ok\nERROR the tenant was deleted"
     assert correlation_from(Asked("x" * 200)) != "x" * 200
+
+
+def with_assessments(config: Config, role: str = "Assessment.Read") -> Config:
+    """Turn the assessment tools on."""
+    on = config.server.assess.model_copy(
+        update={"enabled": True, "required_role": role}
+    )
+    server = config.server.model_copy(update={"assess": on})
+    return config.model_copy(update={"server": server})
+
+
+@pytest.mark.parametrize(
+    ("roles", "allowed"),
+    [((), False), (("Something.Else",), False), (("Assessment.Read",), True)],
+)
+def test_the_assessment_tools_need_their_own_role(
+    config: Config,
+    keys: tuple[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    roles: tuple[str, ...],
+    allowed: bool,
+) -> None:
+    """A valid token alone neither shows them nor calls them."""
+    private_pem, public_pem = keys
+    verifier = primed_verifier(config, public_pem)
+    monkeypatch.setattr("entrascope.mcp_http.build_verifier", lambda *args: verifier)
+    revision = negotiated_protocol_version()
+    headers = {
+        "Authorization": f"Bearer {mint(private_pem, roles=roles)}",
+        "Accept": "application/json, text/event-stream",
+        "MCP-Protocol-Version": revision,
+    }
+
+    def body(method: str, **params: Any) -> dict[str, Any]:
+        meta = {
+            "io.modelcontextprotocol/protocolVersion": revision,
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }
+        params = {**params, "_meta": meta}
+        return {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+
+    with TestClient(http_app(with_assessments(config), ENVIRON)) as running:
+        listed = running.post(
+            "/mcp",
+            json=body("tools/list"),
+            headers=headers | {"Mcp-Method": "tools/list"},
+        )
+        called = running.post(
+            "/mcp",
+            json=body("tools/call", name="assess_summary", arguments={"run": "none"}),
+            headers=headers
+            | {"Mcp-Method": "tools/call", "Mcp-Name": "assess_summary"},
+        )
+    names = {tool["name"] for tool in payload_of(listed)["result"]["tools"]}
+    assert "whoami" in names
+    assert (set(ASSESS_TOOLS) <= names) is allowed
+    assert bool(set(ASSESS_TOOLS) & names) is allowed
+    assert ("assess" in called.text and "run" in called.text) or not allowed
+    if not allowed:
+        assert "No run" not in called.text
+
+
+def test_the_assessment_tools_refuse_to_be_open(config: Config) -> None:
+    """Turning them on without a role is a mistake, so nothing starts."""
+    with pytest.raises(ConfigError, match="app role"):
+        build_server(with_assessments(config, role=""), ENVIRON)

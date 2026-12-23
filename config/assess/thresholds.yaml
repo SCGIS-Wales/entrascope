@@ -14,6 +14,8 @@ max_certificate_days: 365
 unused_grace_days: 30
 # No activity recorded for this long counts as dormant.
 dormant_days: 90
+# A grant is not decided on a run older than this.
+decision_max_age_days: 7
 # Upper edges of the age bands in the credential register and the ledger.
 age_bands: [30, 90, 365]
 

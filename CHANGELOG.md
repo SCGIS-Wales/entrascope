@@ -20,6 +20,12 @@ versioning.
   every grant with how it acts and its tier, every identity that can create an
   application and by which route, and which Conditional Access policies target
   each application.
+- `entrascope assess report` writes registers, action sheets, a summary and an
+  evidence pack. `entrascope assess decide` says whether one application may be
+  granted a permission on another, and exits with 1 to deny.
+- Seven MCP tools that answer from stored assessments. The remote server leaves
+  them out until `assess.enabled` is set in `config/server.yaml`, and then asks
+  for an app role.
 
 ### Changed
 - Python 3.15 is the minimum. An installation on Python 3.14 stays on the last

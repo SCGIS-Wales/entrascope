@@ -210,6 +210,8 @@ entrascope assess credentials --state expired
 entrascope assess permissions --app APP12540
 entrascope assess creators
 entrascope assess coverage --state uncovered
+entrascope assess report --out ./reports
+entrascope assess decide --consumer APP12540 --producer APP02830 --permission documents.read --type role
 ```
 
 Preflight says who you are signed in as, which licences the tenant has and
@@ -226,6 +228,15 @@ Creators lists every identity that can create an application, whether directly,
 by giving itself the power, or by controlling something that has it. Coverage
 says which Conditional Access policies target each application. It does not
 simulate a sign in.
+
+Report writes the registers, one action sheet for each AppID, a summary and an
+evidence pack, all readable by you alone. They map the weaknesses of a tenant,
+so keep them out of source control.
+
+Decide says whether one application may be granted a permission on another. It
+exits with 0 to allow and 1 to deny, gives every reason, and grants nothing.
+Anything unknown, ambiguous, stale or not assessed is denied. The rules are in
+`config/assess/classes.yaml`.
 
 [assessment.md](docs/steering/assessment.md) has
 the permissions and the design.

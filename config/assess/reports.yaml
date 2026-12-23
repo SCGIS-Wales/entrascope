@@ -2,7 +2,106 @@
 # and the command line, the MCP tools and the written reports all use the same
 # one, so they cannot disagree.
 
+# The registers assess report writes. A CSV holds every column of its view. A
+# Markdown document holds the columns shown on a terminal.
+documents:
+  risk-register: {view: register, formats: [csv, markdown]}
+  credential-register: {view: credentials, formats: [csv, markdown]}
+  permission-ledger: {view: permissions, formats: [csv]}
+  creators: {view: creators, formats: [csv, markdown]}
+  coverage: {view: coverage, formats: [csv]}
+  findings: {view: findings, formats: [csv]}
+
+# The tables of the summary, in order.
+summary:
+  - title: Identities that can create identities
+    query: |
+      SELECT CASE WHEN p.app_id <> '' AND EXISTS (SELECT 1 FROM approved a
+                         WHERE a.app_id = p.app_id AND a.kind = 'creator')
+                  THEN 'approved' ELSE 'not approved' END AS standing,
+             p.identity_type, COUNT(DISTINCT p.identity_id) AS identities
+      FROM power p WHERE p.power = 'P1' GROUP BY 1, 2 ORDER BY 1 DESC, 2
+  - title: Applications by posture
+    query: |
+      SELECT p.posture, COUNT(*) AS applications FROM posture p
+      GROUP BY 1 ORDER BY 1
+  - title: Applications by the most sensitive tier they hold
+    query: |
+      SELECT COALESCE(x.tier, 'holds nothing') AS tier, COUNT(*) AS applications
+      FROM subject s LEFT JOIN (SELECT g.holder_app_id, MIN(g.tier) AS tier
+                                FROM permission_grant g
+                                WHERE g.form <> 'declared only' AND g.tier <> ''
+                                GROUP BY 1) x ON x.holder_app_id = s.app_id
+      WHERE s.assessed = 1 GROUP BY 1 ORDER BY 1
+  - title: Grants by form
+    query: |
+      SELECT g.form, g.acts_as, COUNT(*) AS grants FROM permission_grant g
+      GROUP BY 1, 2 ORDER BY 3 DESC, 1
+  - title: Tier 0 holders
+    query: |
+      SELECT CASE WHEN EXISTS (SELECT 1 FROM approved a
+                    WHERE a.app_id = g.holder_app_id AND a.kind = 'tier zero holder')
+                  THEN 'approved' ELSE 'not approved' END AS standing,
+             COUNT(DISTINCT g.holder_app_id) AS applications
+      FROM permission_grant g
+      WHERE g.tier = '0' AND g.holder_app_id <> ''
+        AND g.form IN ('application permission', 'directory role, active',
+                       'directory role, eligible')
+      GROUP BY 1 ORDER BY 1 DESC
+  - title: Conditional Access
+    query: |
+      SELECT c.role, c.state, COUNT(*) AS applications
+      FROM ca_coverage c JOIN subject s ON s.app_id = c.app_id
+      WHERE s.assessed = 1 GROUP BY 1, 2 ORDER BY 1, 2
+  - title: Expired credentials
+    query: |
+      SELECT c.age_band AS days_expired, COUNT(*) AS credentials
+      FROM credential c WHERE c.state = 'expired'
+      GROUP BY 1 ORDER BY MIN(c.days_expired)
+  - title: Findings by check
+    query: |
+      SELECT f.check_id, f.title, f.severity, COUNT(*) AS findings
+      FROM finding f GROUP BY 1, 2, 3
+      ORDER BY CASE f.severity WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,
+               f.check_id
+  - title: Tenant controls
+    query: SELECT t.name, t.detail FROM tenant_control t ORDER BY t.name
+  - title: Checks that could not be made
+    query: |
+      SELECT n.check_id, COUNT(*) AS applications, MIN(n.reason) AS reason
+      FROM not_assessed n GROUP BY 1 ORDER BY 1
+
 views:
+  register:
+    title: Risk register
+    noun: applications
+    needs: [applications, service_principals]
+    columns: [application, posture, score, highest_tier, hard_failed, reasons]
+    query: |
+      SELECT s.display_name AS application, s.company_app_id, s.app_id,
+             s.object_id, s.class, s.provenance, p.posture, p.score,
+             COALESCE((SELECT MIN(g.tier) FROM permission_grant g
+                       WHERE g.holder_app_id = s.app_id AND g.tier <> ''
+                         AND g.form <> 'declared only'), '') AS highest_tier,
+             p.hard_failed, p.reasons,
+             (SELECT COUNT(*) FROM finding f WHERE f.app_id = s.app_id) AS findings,
+             COALESCE((SELECT GROUP_CONCAT(DISTINCT f.action) FROM finding f
+                       WHERE f.app_id = s.app_id AND f.severity = 'error'), '')
+               AS top_actions,
+             COALESCE(NULLIF(u.last_activity, ''),
+                      CASE WHEN EXISTS (SELECT 1 FROM source_status x
+                                        WHERE x.source = 'sign_in_activity'
+                                          AND x.state = 'collected')
+                           THEN 'none recorded' ELSE 'not assessed' END)
+               AS last_activity,
+             COALESCE((SELECT GROUP_CONCAT(DISTINCT o.owner_name) FROM owner o
+                       WHERE o.app_id = s.app_id), '') AS owners
+      FROM subject s JOIN posture p ON p.app_id = s.app_id
+      LEFT JOIN usage u ON u.app_id = s.app_id
+      WHERE s.assessed = 1
+      ORDER BY CASE p.posture WHEN 'Untrusted' THEN 0 WHEN 'Conditional' THEN 1
+                              WHEN 'Trusted Peer' THEN 2 ELSE 3 END,
+               p.score, s.display_name
   credentials:
     title: Credential lifecycle register
     noun: credentials
@@ -86,7 +185,10 @@ views:
              COALESCE((SELECT GROUP_CONCAT(DISTINCT c.state) FROM credential c
                        WHERE c.app_id = p.app_id), '') AS credentials,
              COALESCE((SELECT c.state FROM ca_coverage c WHERE c.app_id = p.app_id
-                         AND c.role = 'workload'), '') AS coverage
+                         AND c.role = 'workload'), '') AS coverage,
+             COALESCE((SELECT u.last_activity FROM usage u
+                       WHERE p.app_id <> '' AND u.app_id = p.app_id), '')
+               AS last_activity
       FROM power p LEFT JOIN subject s ON s.app_id = p.app_id
       WHERE p.power = 'P1'
       GROUP BY p.identity_id

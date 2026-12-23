@@ -17,6 +17,13 @@ from azure.core.credentials import TokenCredential
 from entrascope import __version__
 from entrascope.assess import store
 from entrascope.assess.classify import FIRST_PARTY, class_of, kind_of
+from entrascope.assess.surface import (
+    HostState,
+    hosts_status,
+    redirects,
+    resolvable,
+    resolve_hosts,
+)
 from entrascope.config import AssessSources, Config, SourceSpec, load_assess_config
 from entrascope.discovery import pluck, text
 from entrascope.graph_sdk import fetch, require_sdk, sdk_installed
@@ -301,6 +308,30 @@ def gather(
     return answers
 
 
+def check_hosts(
+    answers: Answers, classes: Mapping[str, str], sources: AssessSources
+) -> tuple[dict[str, HostState], SourceStatus]:
+    """Resolve the host of every redirect address, bar those of Microsoft."""
+    applications, principals = (
+        [
+            store.projected(row, sources.sources[name].columns)
+            for reply in answers[name]
+            for row in reply.rows
+        ]
+        for name in ("applications", "service_principals")
+    )
+    ours = [row for row in principals if classes[text(row["object_id"])] != FIRST_PARTY]
+    found = redirects(applications, ours)
+    objects = {
+        text(row["app_id"]): text(row["object_id"]) for row in (*ours, *applications)
+    }
+    states = resolve_hosts(
+        (host for uris in found.values() for uri in uris if (host := resolvable(uri))),
+        sources.collection,
+    )
+    return states, hosts_status(found, objects, states)
+
+
 def collect_run(
     config: Config,
     found: Preflight,
@@ -332,8 +363,13 @@ def collect_run(
         store.write_json(folder / store.INVENTORY, inventory, settings)
     if tiering is not None:
         store.write_private(folder / store.TIERING, tiering, settings)
-    statuses = tuple(
-        status_of(name, replies, sources) for name, replies in answers.items()
+    found_hosts, hosts = check_hosts(
+        answers, classes_found(answers, found.tenant_id, config), sources
+    )
+    store.write_json(folder / store.HOSTS, found_hosts, settings)
+    statuses = (
+        *(status_of(name, replies, sources) for name, replies in answers.items()),
+        hosts,
     )
     store.write_json(
         folder / store.MANIFEST,

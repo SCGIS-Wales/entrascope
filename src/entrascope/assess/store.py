@@ -30,6 +30,7 @@ MANIFEST = "manifest.json"
 DATABASE = "run.db"
 INVENTORY = "unity-inventory.json"
 TIERING = "tiering.json"
+HOSTS = "redirect-hosts.json"
 RAW = "raw"
 
 #: The word that means the newest run.
@@ -246,6 +247,33 @@ TABLES: dict[str, tuple[str, ...]] = {
         "excluded_by",
         "incomplete_sets",
     ),
+    "surface": (
+        "app_id",
+        "object_id",
+        "exposes",
+        "foreign_uris",
+        "token_version",
+        "implicit_access_token",
+        "implicit_id_token",
+        "public_client",
+        "validation_proven",
+    ),
+    "redirect": ("app_id", "object_id", "platform", "uri", "host", "problem"),
+    "usage": (
+        "app_id",
+        "object_id",
+        "last_activity",
+        "days_idle",
+        "days_old",
+        "delegated_client",
+        "delegated_resource",
+        "application_client",
+        "application_resource",
+        "addresses",
+    ),
+    "protection": ("app_id", "object_id", "risk_state", "risk_level"),
+    "recommendation": ("recommendation_id", "kind", "title", "status", "priority"),
+    "posture": ("app_id", "object_id", "posture", "score", "hard_failed", "reasons"),
     "tenant_control": ("name", "value", "detail"),
     "finding": (
         "check_id",
@@ -275,6 +303,8 @@ class Evidence(NamedTuple):
     inventory: tuple[Row, ...] | None
     #: The tier of each Graph application permission, or nothing without it.
     tiers: Mapping[str, str] | None
+    #: Whether each redirect host resolved while the run was collected.
+    hosts: Mapping[str, str]
 
     def of(self, source: str) -> tuple[Row, ...]:
         """Return the rows of one source, which may have none."""
@@ -452,7 +482,7 @@ def load_evidence(folder: Path, assess: AssessConfig) -> Evidence:
         item["source"]: SourceStatus(**{**item, "gaps": tuple(item["gaps"])})
         for item in manifest["sources"]
     }
-    inventory = folder / INVENTORY
+    inventory, hosts = folder / INVENTORY, folder / HOSTS
     return Evidence(
         folder=folder,
         manifest=manifest,
@@ -465,6 +495,7 @@ def load_evidence(folder: Path, assess: AssessConfig) -> Evidence:
             tuple(json.loads(inventory.read_text())) if inventory.is_file() else None
         ),
         tiers=read_tiers(folder, assess),
+        hosts=json.loads(hosts.read_text()) if hosts.is_file() else {},
     )
 
 

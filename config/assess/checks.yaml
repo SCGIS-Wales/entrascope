@@ -12,6 +12,7 @@
 #   hard            fails the application outright
 #   hard-peer       stops it being a Trusted Peer
 #   hard-consumer   stops it being connected as the consumer
+#   hard-producer   stops it being connected as the producer
 #   hard-delegated  stops it being connected through a delegated permission
 #   advisory        lowers the score
 #   review          somebody has to decide something
@@ -24,12 +25,15 @@
 #          Empty means the tenant as a whole.
 # absence  it finds something missing, so it says nothing about a subject whose
 #          sources could not be read. Any other finding stands on what was seen.
+# blocks_unseen  false where not having made a hard check is no reason to refuse
+#          a grant, because most tenants do not have the licence for it.
 # requires a tenant control that has to hold before the check can be made.
 
 severities:
   hard: error
   hard-peer: error
   hard-consumer: error
+  hard-producer: error
   hard-delegated: error
   advisory: warning
   review: warning
@@ -603,3 +607,99 @@ checks:
       SELECT '' AS app_id, '' AS object_id, '' AS item, t.detail
       FROM tenant_control t
       WHERE t.name = 'workload identity policies' AND t.value = 0
+
+  EXP-01:
+    title: Anybody can get a token for this API
+    gate: hard-producer
+    needs: [applications, service_principals]
+    scope: s.application_id <> '' AND s.service_principal_id <> ''
+    action: >-
+      Require assignment, and show that the API checks the audience and the
+      roles in every token.
+    query: |
+      SELECT u.app_id, u.object_id, '' AS item,
+             'It offers ' || u.exposes || ' roles or scopes and does not require '
+             || 'assignment. ' || CASE WHEN u.validation_proven = 1
+                  THEN 'Its owner has shown that it validates tokens.'
+                  ELSE 'Nobody has shown that it validates tokens.' END AS detail,
+             CASE WHEN u.validation_proven = 1 THEN 'advisory'
+                  ELSE 'hard-producer' END AS gate
+      FROM surface u JOIN subject s ON s.app_id = u.app_id
+      WHERE u.exposes > 0 AND s.service_principal_id <> ''
+        AND COALESCE(s.assignment_required, 0) = 0
+  EXP-02:
+    title: Identifier URI or token version out of date
+    gate: advisory
+    needs: [applications, verified_domains]
+    scope: s.application_id <> ''
+    action: Use a URI that holds the application ID, and ask for v2 tokens.
+    query: |
+      SELECT u.app_id, u.object_id, 'uri' AS item,
+             'Another tenant could claim: ' || u.foreign_uris || '.' AS detail
+      FROM surface u WHERE u.foreign_uris NOT IN ('', '[]')
+      UNION ALL
+      SELECT u.app_id, u.object_id, 'version', 'The API is given v1 tokens.'
+      FROM surface u WHERE u.exposes > 0 AND u.token_version < 2
+
+  SUR-01:
+    title: Open to other tenants or personal accounts
+    gate: hard-consumer
+    needs: [applications]
+    scope: s.application_id <> ''
+    action: Restrict it to this tenant.
+    query: |
+      SELECT s.app_id, s.object_id, '' AS item,
+             'Its audience is ' || s.audience || '.' AS detail
+      FROM subject s
+      WHERE s.application_id <> '' AND s.single_tenant = 0 AND s.audience <> ''
+  SUR-02:
+    title: Redirect address that somebody else could receive
+    gate: hard-delegated
+    needs: [applications, service_principals, redirect_hosts]
+    action: Correct the address or remove it.
+    query: |
+      SELECT r.app_id, r.object_id, r.uri AS item,
+             r.uri || ' is unsafe: ' || r.problem || '.' AS detail
+      FROM redirect r JOIN subject s ON s.app_id = r.app_id
+      WHERE s.assessed = 1 AND r.problem <> ''
+  SUR-03:
+    title: Implicit access tokens or public client flows
+    gate: advisory
+    needs: [applications]
+    scope: s.application_id <> ''
+    action: Turn it off unless there is a reason for it.
+    query: |
+      SELECT u.app_id, u.object_id, 'implicit' AS item,
+             'The implicit flow may issue access tokens.' AS detail
+      FROM surface u WHERE u.implicit_access_token = 1
+      UNION ALL
+      SELECT u.app_id, u.object_id, 'public', 'Public client flows are on.'
+      FROM surface u WHERE u.public_client = 1
+  USE-01:
+    title: Dormant
+    gate: advisory
+    absence: true
+    needs: [sign_in_activity]
+    action: >-
+      Confirm it is used. Otherwise disable it, then delete it after the restore
+      window.
+    query: |
+      SELECT u.app_id, u.object_id, '' AS item,
+             CASE WHEN u.last_activity = '' THEN 'No activity is recorded.'
+                  ELSE 'Last active ' || u.days_idle || ' days ago.' END AS detail
+      FROM usage u JOIN subject s ON s.app_id = u.app_id
+      WHERE s.assessed = 1 AND s.service_principal_id <> ''
+        AND COALESCE(u.days_old, :dormant_days + 1) > :dormant_days
+        AND COALESCE(u.days_idle, :dormant_days + 1) > :dormant_days
+  PRO-01:
+    title: At risk or compromised
+    gate: hard
+    needs: [risky_service_principals]
+    scope: s.service_principal_id <> ''
+    blocks_unseen: false
+    action: Follow the incident process.
+    query: |
+      SELECT p.app_id, p.object_id, '' AS item,
+             'Identity Protection says ' || p.risk_state || ', at the level '
+             || p.risk_level || '.' AS detail
+      FROM protection p WHERE p.risk_state IN ('atRisk', 'confirmedCompromised')

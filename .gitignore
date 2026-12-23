@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Written by entrascope assess report, and never for source control.
+/reports/

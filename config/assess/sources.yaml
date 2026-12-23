@@ -63,6 +63,12 @@ sources:
     path: /subscribedSkus
     permission: Organization.Read.All
     canary: true
+  verified_domains:
+    phase: 7
+    path: /organization
+    query: {$select: "id,verifiedDomains"}
+    permission: Organization.Read.All
+    columns: {domains: verifiedDomains}
   # What the assessor itself holds, so that a write permission on any resource
   # refuses the run and not only one on Microsoft Graph.
   assessor_assignments:
@@ -446,3 +452,4 @@ nested:
     lifetime: maxLifetime
   sku: {plans: servicePlans, plan: servicePlanName, status: provisioningStatus}
   tenant: {tenant_id: id, display_name: displayName}
+  domain: {name: name}
