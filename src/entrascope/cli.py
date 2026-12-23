@@ -846,6 +846,10 @@ Examples:
 
 \b
   entrascope assess preflight                 who this is and what it can read
+  entrascope assess collect                   read the tenant into a new run
+  entrascope assess analyse                   judge the newest run, offline
+  entrascope assess findings --app APP12540   what one application must change
+  entrascope assess credentials --state expired
 
 Every command here only reads. See docs/steering/assessment.md for the
 identity it should run as.
@@ -3083,6 +3087,190 @@ def assess_preflight(context: click.Context) -> None:
         title="entrascope assess preflight",
     )
     raise SystemExit(exit_code_for_checks(found.results))
+
+
+#: Which run a command answers from.
+run_option = click.option(
+    "--run",
+    default="latest",
+    show_default=True,
+    help="The run to use, by its name.",
+)
+tenant_option = click.option(
+    "--tenant", default=None, help="Use the runs of this tenant only."
+)
+app_option = click.option(
+    "--app",
+    default=None,
+    help="One application, by name, application ID, object ID or AppID.",
+)
+
+
+def run_folder(config: Config, run: str, tenant: str | None) -> Path:
+    """Return the folder of the run a command was asked about."""
+    from entrascope.assess.store import find_run
+    from entrascope.config import load_assess_config
+
+    return find_run(load_assess_config(config).sources.collection, run, tenant)
+
+
+def show_view(
+    context: click.Context,
+    name: str,
+    run: str,
+    tenant: str | None,
+    keep: Callable[[Sequence[dict[str, Any]]], Sequence[dict[str, Any]]],
+) -> None:
+    """Show one view of a stored run, saying what it could not see."""
+    from entrascope.assess.analyse import caveats, view
+    from entrascope.config import load_assess_config
+
+    settings = settings_of(context)
+    config: Config = settings["config"]
+    spec = load_assess_config(config).reports.views[name]
+    folder = run_folder(config, run, tenant)
+    rows = keep(view(folder, config, name))
+    for line in caveats(folder, config, name):
+        emit_error(line)
+    every = tuple(rows[0]) if rows else spec.columns
+    show(rows, settings, spec.title, every, spec.noun, spec.columns)
+
+
+@assess.command("collect")
+@click.option(
+    "--unity-inventory",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="The Unity Deploy export. Without it, provenance is not assessed.",
+)
+@click.pass_context
+@handled
+def assess_collect(context: click.Context, unity_inventory: Path | None) -> None:
+    """Read the tenant into a new run folder. Every request only reads.
+
+    The folder maps the weaknesses of a tenant, so only you can open it.
+    """
+    from entrascope.assess.collect import collect_run
+    from entrascope.assess.preflight import run_preflight
+    from entrascope.assess.unity import read_inventory
+    from entrascope.config import load_assess_config
+
+    settings = settings_of(context)
+    config: Config = settings["config"]
+    with working("Checking the identity"):
+        found = run_preflight(
+            config,
+            requested=settings.get("auth"),
+            named=settings.get("credential_file"),
+        )
+    inventory = (
+        read_inventory(
+            unity_inventory,
+            load_assess_config(config).sources.unity_inventory,
+            found.tenant_id,
+        )
+        if unity_inventory
+        else None
+    )
+    with working("Reading the tenant"):
+        folder, statuses = collect_run(config, found, inventory=inventory)
+    show(
+        [item._asdict() for item in statuses],
+        settings,
+        f"Run {folder.name}",
+        ("source", "state", "rows", "detail", "permission", "licence", "gaps"),
+        "sources",
+        ("source", "state", "rows", "detail"),
+    )
+    emit_error(f"Written to {folder}. Analyse it with: entrascope assess analyse")
+
+
+@assess.command("analyse")
+@run_option
+@tenant_option
+@click.pass_context
+@handled
+def assess_analyse(context: click.Context, run: str, tenant: str | None) -> None:
+    """Judge a stored run against the checks. Nothing here uses the network."""
+    from entrascope.assess.analyse import analyse_run, summary_rows
+
+    settings = settings_of(context)
+    config: Config = settings["config"]
+    with working("Analysing the run"):
+        found = analyse_run(run_folder(config, run, tenant), config)
+    if settings.get("output", "table") in ("table", "plain"):
+        show(
+            summary_rows(found),
+            settings,
+            f"Run {found['run_id']}",
+            ("what", "which", "value"),
+            "facts",
+        )
+        return
+    show_yaml(found, config, settings["output"])
+
+
+@assess.command("findings")
+@run_option
+@tenant_option
+@app_option
+@click.option("--check", default=None, help="One check, such as OWN-01.")
+@click.pass_context
+@handled
+def assess_findings(
+    context: click.Context,
+    run: str,
+    tenant: str | None,
+    app: str | None,
+    check: str | None,
+) -> None:
+    """List what must change, with the evidence and the action for each."""
+    from entrascope.assess.analyse import about
+
+    show_view(
+        context,
+        "findings",
+        run,
+        tenant,
+        lambda rows: [
+            row
+            for row in about(rows, app)
+            if check is None or row["check_id"] == check.upper()
+        ],
+    )
+
+
+@assess.command("credentials")
+@run_option
+@tenant_option
+@app_option
+@click.option(
+    "--state",
+    type=click.Choice(("active", "expiring", "expired", "unknown")),
+    default=None,
+    help="Only credentials in this state.",
+)
+@click.pass_context
+@handled
+def assess_credentials(
+    context: click.Context,
+    run: str,
+    tenant: str | None,
+    app: str | None,
+    state: str | None,
+) -> None:
+    """List every credential, longest expired first."""
+    from entrascope.assess.analyse import about
+
+    show_view(
+        context,
+        "credentials",
+        run,
+        tenant,
+        lambda rows: [
+            row for row in about(rows, app) if state is None or row["state"] == state
+        ],
+    )
 
 
 @cli.group(cls=GuidedGroup, epilog=SERVE_EPILOG, invoke_without_command=True)

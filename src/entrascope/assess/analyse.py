@@ -1,0 +1,211 @@
+"""Turn the evidence of one run into a database, and judge it.
+
+Nothing here touches the network. The same evidence and the same policy give
+the same answer on any day.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+from typing import Any
+
+from entrascope.assess import classify, ledger, lifecycle
+from entrascope.assess.checks import run_checks
+from entrascope.assess.store import (
+    Evidence,
+    Row,
+    insert,
+    load_evidence,
+    new_database,
+    open_run,
+    select,
+)
+from entrascope.config import AssessConfig, Config, load_assess_config
+from entrascope.discovery import text
+from entrascope.logger import get_logger
+
+log = get_logger(__name__)
+
+Tables = dict[str, Iterable[Mapping[str, Any]]]
+
+
+def run_row(evidence: Evidence) -> Row:
+    """Return what the run says about itself."""
+    manifest = evidence.manifest
+    return {
+        **{
+            name: manifest.get(name)
+            for name in (
+                "tenant_name",
+                "collected_at",
+                "licence",
+                "identity",
+                "delegated",
+                "version",
+            )
+        },
+        "inventory": len(evidence.inventory)
+        if evidence.inventory is not None
+        else None,
+    }
+
+
+def build_tables(evidence: Evidence, config: Config, assess: AssessConfig) -> Tables:
+    """Work out every fact the checks ask about."""
+    tenant = text(evidence.manifest["tenant_id"])
+    now = lifecycle.as_of(evidence.manifest)
+    app_ids = frozenset(text(row["app_id"]) for row in evidence.of("applications"))
+    principals = classify.classed_principals(
+        evidence.of("service_principals"), app_ids, tenant, config
+    )
+    subjects = classify.subjects(evidence, principals, tenant, config, assess)
+    return {
+        "run": [run_row(evidence)],
+        "source_status": [item._asdict() for item in evidence.statuses.values()],
+        "application": evidence.of("applications"),
+        "service_principal": principals,
+        "subject": subjects,
+        "owner": classify.owners(evidence, subjects),
+        "credential": lifecycle.credentials(
+            evidence, principals, subjects, now, config, assess
+        ),
+        "tenant_control": lifecycle.controls(lifecycle.policy_limits(evidence, assess)),
+    }
+
+
+def analyse_run(folder: Path, config: Config) -> dict[str, Any]:
+    """Analyse one run, record it in the ledger, and summarise it."""
+    assess = load_assess_config(config)
+    settings = assess.sources.collection
+    evidence = load_evidence(folder, assess)
+    tenant, run_id = text(evidence.manifest["tenant_id"]), folder.name
+    with new_database(folder, settings) as connection:
+        for table, rows in build_tables(evidence, config, assess).items():
+            insert(connection, table, rows, tenant, run_id)
+        findings, unjudged = run_checks(connection, evidence, assess)
+        insert(connection, "finding", findings, tenant, run_id)
+        insert(connection, "not_assessed", unjudged, tenant, run_id)
+    ledger.record(
+        folder.parent,
+        run_id,
+        text(evidence.manifest["collected_at"]),
+        findings,
+        unjudged,
+        settings,
+    )
+    log.info("analysed run %s: %d findings", run_id, len(findings))
+    return summary(folder, config)
+
+
+def ledger_of(folder: Path, config: Config) -> tuple[Row, ...]:
+    """Return the tenant's ledger as it stood at one run."""
+    with open_run(folder) as connection:
+        (run,) = select(connection, "SELECT collected_at FROM run")
+    return ledger.read_ledger(
+        folder.parent,
+        folder.name,
+        load_assess_config(config).thresholds.age_bands,
+        run["collected_at"],
+    )
+
+
+def summary(folder: Path, config: Config) -> dict[str, Any]:
+    """Return the shape of one analysed run."""
+    with open_run(folder) as connection:
+        (run,) = select(connection, "SELECT * FROM run")
+        counted = {
+            name: {
+                row["label"]: row["total"]
+                for row in select(
+                    connection,
+                    f"SELECT {column} AS label, COUNT(*) AS total "
+                    f"FROM {table} GROUP BY 1 ORDER BY 1",
+                )
+            }
+            for name, table, column in (
+                ("classes", "subject", "class"),
+                ("credentials", "credential", "state"),
+                ("findings", "finding", "check_id"),
+                ("not_assessed", "not_assessed", "check_id"),
+            )
+        }
+        unavailable = select(
+            connection,
+            "SELECT source, state, detail FROM source_status "
+            "WHERE state <> 'collected' ORDER BY source",
+        )
+    return {
+        "tenant_id": run["tenant_id"],
+        "tenant": run["tenant_name"],
+        "run_id": run["run_id"],
+        "collected_at": run["collected_at"],
+        **counted,
+        "unavailable_sources": unavailable,
+        "since_the_last_run": ledger.movement(ledger_of(folder, config), folder.name),
+    }
+
+
+def view(folder: Path, config: Config, name: str) -> list[Row]:
+    """Return one of the views in reports.yaml."""
+    spec = load_assess_config(config).reports.views[name]
+    with open_run(folder) as connection:
+        return select(connection, spec.query)
+
+
+def caveats(folder: Path, config: Config, name: str) -> list[str]:
+    """Say which of the sources behind a view were not collected whole."""
+    needs = load_assess_config(config).reports.views[name].needs
+    with open_run(folder) as connection:
+        rows = select(
+            connection,
+            "SELECT source, state, detail FROM source_status "
+            "WHERE state <> 'collected' ORDER BY source",
+        )
+    return [
+        f"{row['source']} is {row['state']}, so this list may be incomplete."
+        for row in rows
+        if row["source"] in needs
+    ]
+
+
+def summary_rows(found: Mapping[str, Any]) -> list[Row]:
+    """Lay a summary out one fact to a line, for reading on a terminal."""
+    rows: list[Row] = []
+    for name, value in found.items():
+        label = name.replace("_", " ")
+        if isinstance(value, Mapping):
+            rows.extend(
+                {"what": label, "which": str(key).replace("_", " "), "value": item}
+                for key, item in value.items()
+                if not isinstance(item, Mapping)
+            )
+        elif isinstance(value, list):
+            rows.extend(
+                {"what": label, "which": item["source"], "value": item["state"]}
+                for item in value
+            )
+        else:
+            rows.append({"what": label, "which": "", "value": value})
+    return rows
+
+
+#: The columns that identify an application, any of which may be typed.
+NAMES = (
+    "app_id",
+    "object_id",
+    "company_app_id",
+    "application",
+    "holder",
+    "holder_app_id",
+)
+
+
+def about(rows: Iterable[Row], app: str | None) -> list[Row]:
+    """Keep the rows about one application, named any way a person would."""
+    if not app:
+        return list(rows)
+    wanted = app.lower()
+    return [
+        row for row in rows if wanted in {text(row.get(name)).lower() for name in NAMES}
+    ]

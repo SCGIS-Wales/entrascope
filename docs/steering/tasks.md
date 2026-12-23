@@ -692,6 +692,15 @@ Acceptance: preflight names the identity, the licences and the state of every
 source; an application identity with a write permission on any resource is
 refused; nothing outside the two named modules touches the SDK.
 
+### Phase 12. Posture assessment inventory and credential lifecycle
+
+Deliverables: `assess collect`, `assess analyse`, `assess findings`, `assess
+credentials`, the store, the check engine, the ledger.
+
+Acceptance: every object has a class; own applications have a provenance; the
+register lists every expired credential with its age and owners; a refused
+source is reported as not assessed.
+
 ---
 
 ## 3. The GitHub Actions pipeline
@@ -776,6 +785,7 @@ Phase 8  HTTP MCP server and container
 Phase 9  CI, PyPI, documentation
 Phase 10 Python 3.15 and FastMCP 4
 Phase 11 posture assessment foundations
+Phase 12 posture assessment inventory and credential lifecycle
 ```
 
 Each row is one branch, one pull request, one set of green checks and one

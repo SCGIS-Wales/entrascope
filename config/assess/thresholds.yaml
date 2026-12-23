@@ -1,0 +1,18 @@
+# The numbers the checks compare against. These are proposals until Enterprise
+# Security calibrates them against a real tenant. Every number here is available
+# to the queries in checks.yaml under its own name.
+
+# A credential inside this many days of its end is expiring.
+expiring_days: 30
+# How long an expired credential may stay registered before it blocks a peer.
+clean_up_days: 30
+# The longest a credential may be valid for. Where the tenant enforces a
+# shorter lifetime through its application management policy, that one is used.
+max_secret_days: 180
+max_certificate_days: 365
+# A credential younger than this has not had time to be used.
+unused_grace_days: 30
+# No activity recorded for this long counts as dormant.
+dormant_days: 90
+# Upper edges of the age bands in the credential register and the ledger.
+age_bands: [30, 90, 365]

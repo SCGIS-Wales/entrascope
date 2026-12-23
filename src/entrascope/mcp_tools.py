@@ -549,6 +549,13 @@ NOT_EXPOSED: dict[str, str] = {
         "servers. The doctor tool answers the same question for everything "
         "the servers themselves do."
     ),
+    "assess collect": (
+        "A collection takes minutes and thousands of requests, and writes to "
+        "this machine. The tools only ever read what is stored."
+    ),
+    "assess analyse": "Writes to this machine. The tools read the result.",
+    "assess findings": "Covered by the assessment tools once a run is stored.",
+    "assess credentials": "Covered by the assessment tools once a run is stored.",
     "attempt": (
         "Opens a browser and waits for a person to sign in to it. There is "
         "nobody at a keyboard on this surface, so the flow could only ever "

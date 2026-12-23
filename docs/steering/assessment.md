@@ -46,6 +46,52 @@ A signed in person is accepted with a warning. That is for development.
 Only `collected` supports a clean result. A check whose source is in any other
 state is reported as not assessed, never as passed.
 
+## A run
+
+A run lives under `~/.entra/assess/<tenant>/<run>/`, named for when it was
+collected. Folders are 0700 and files 0600, and one that anybody else can read
+is refused.
+
+| Path | Holds |
+| --- | --- |
+| `raw/<source>.jsonl` | What Microsoft Graph said, one row to a line |
+| `manifest.json` | Tenant, time, identity, versions, the state of every source |
+| `unity-inventory.json` | The Unity Deploy export, where one was given |
+| `run.db` | The analysis, in SQLite. Rebuilt whole by `assess analyse` |
+
+The manifest is written last. A collection that stopped halfway has none, and
+is never analysed. The first characters of a secret are dropped before anything
+is written.
+
+Dates are judged as of the day of collection, so analysing an old run again
+gives the answer that was true then.
+
+## Classes and provenance
+
+`classify.py` puts every object in one class before anything else happens.
+Microsoft's own service principals are most of a tenant and are never asked
+about one at a time.
+
+The Unity Deploy inventory decides provenance, matched on the application
+identifier. A unique name in the Unity Deploy pattern that the inventory does
+not know is a claim, and a finding. Without an inventory, provenance is not
+assessed. The export is a list of objects with `appId`, `uniqueName`,
+`tenantId` and `applicationId`, and those names are in `sources.yaml`.
+
+## Checks
+
+A check is a query in `checks.yaml`, with its gate, the sources it needs and
+the action for the owner. `checks.py` runs them all and knows none of them. An
+object that a source could not be read for is left out of the findings and
+listed as not assessed.
+
+## The ledger
+
+`ledger.db` sits beside the runs of a tenant and records what each run
+observed. The state of a finding is worked out from that every time, so the
+order in which runs are analysed does not matter. A finding closes when a later
+run looked and did not find it. A run that could not look closes nothing.
+
 ## The Graph SDK
 
 `graph_sdk.py` reads raw JSON through the request adapter of the v1.0 SDK, for

@@ -1,0 +1,41 @@
+# What each view and register shows. A view is a query over one run's database,
+# and the command line, the MCP tools and the written reports all use the same
+# one, so they cannot disagree.
+
+views:
+  credentials:
+    title: Credential lifecycle register
+    noun: credentials
+    needs: [applications, service_principals]
+    columns: [application, kind, state, days_expired, last_use, owners]
+    query: |
+      SELECT s.company_app_id, s.display_name AS application, c.app_id,
+             c.object_id, s.class, s.provenance, c.placed, c.kind, c.label,
+             c.key_id, c.start, c.end, c.state, c.days_expired, c.age_band,
+             c.superseded, c.sole, c.saml_signing,
+             CASE WHEN NOT EXISTS (SELECT 1 FROM source_status x
+                                   WHERE x.source = 'credential_activity'
+                                     AND x.state = 'collected')
+                       THEN 'not assessed'
+                  WHEN c.last_use = '' THEN 'none recorded'
+                  ELSE c.last_use END AS last_use,
+             COALESCE((SELECT GROUP_CONCAT(DISTINCT o.owner_name) FROM owner o
+                       WHERE o.app_id = c.app_id), '') AS owners,
+             COALESCE((SELECT GROUP_CONCAT(DISTINCT f.action) FROM finding f
+                       WHERE f.object_id = c.object_id AND f.item = c.key_id), '')
+               AS action
+      FROM credential c JOIN subject s ON s.app_id = c.app_id
+      ORDER BY COALESCE(c.days_expired, -1) DESC, s.display_name, c.key_id
+  findings:
+    title: Findings
+    noun: findings
+    needs: []
+    columns: [check_id, severity, application, detail, action]
+    query: |
+      SELECT f.check_id, f.severity, f.gate, f.title,
+             COALESCE(s.display_name, 'the tenant') AS application,
+             COALESCE(s.company_app_id, '') AS company_app_id,
+             f.app_id, f.object_id, f.item, f.detail, f.action, f.evidence
+      FROM finding f LEFT JOIN subject s ON s.app_id = f.app_id
+      ORDER BY CASE f.severity WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,
+               f.check_id, application, f.item
