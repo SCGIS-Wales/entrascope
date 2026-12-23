@@ -47,7 +47,8 @@ unity_inventory:
 # phase      the phase of the assessment that reads it. Phase 0 is the preflight
 #            alone, so nothing in it reaches a run folder
 # path       below the versioned root; {id} is filled from the set named in per
-# per        own_applications, holders, resources or people: one call for each
+# per        own_applications, holders, resources or people: one call for each.
+#            The name of another source asks once for each policy in it
 # single     the answer is one object rather than a collection
 # canary     read, one page only, by the preflight
 # columns    store column on the left, Graph property path on the right
@@ -108,6 +109,7 @@ sources:
       audience: signInAudience
       identifier_uris: identifierUris
       token_version: api.requestedAccessTokenVersion
+      accept_mapped_claims: api.acceptMappedClaims
       lock_enabled: servicePrincipalLockConfiguration.isEnabled
       web_redirect_uris: web.redirectUris
       spa_redirect_uris: spa.redirectUris
@@ -417,6 +419,82 @@ sources:
       by_user_id: initiatedBy.user.id
       targets: targetResources
 
+  claims_policies:
+    phase: 11
+    path: /policies/claimsMappingPolicies
+    permission: Policy.Read.All
+    canary: true
+    columns: &token_policy
+      policy_id: id
+      display_name: displayName
+      definition: definition
+      tenant_default: isOrganizationDefault
+  claims_policy_targets:
+    phase: 11
+    path: /policies/claimsMappingPolicies/{id}/appliesTo
+    per: claims_policies
+    permission: Policy.Read.All
+    columns: &policy_target {object_id: id}
+  token_lifetime_policies:
+    phase: 11
+    path: /policies/tokenLifetimePolicies
+    permission: Policy.Read.All
+    columns: *token_policy
+  token_lifetime_policy_targets:
+    phase: 11
+    path: /policies/tokenLifetimePolicies/{id}/appliesTo
+    per: token_lifetime_policies
+    permission: Policy.Read.All
+    columns: *policy_target
+  token_issuance_policies:
+    phase: 11
+    path: /policies/tokenIssuancePolicies
+    permission: Policy.Read.All
+    columns: *token_policy
+  token_issuance_policy_targets:
+    phase: 11
+    path: /policies/tokenIssuancePolicies/{id}/appliesTo
+    per: token_issuance_policies
+    permission: Policy.Read.All
+    columns: *policy_target
+  home_realm_policies:
+    phase: 11
+    path: /policies/homeRealmDiscoveryPolicies
+    permission: Policy.Read.All
+    columns: *token_policy
+  home_realm_policy_targets:
+    phase: 11
+    path: /policies/homeRealmDiscoveryPolicies/{id}/appliesTo
+    per: home_realm_policies
+    permission: Policy.Read.All
+    columns: *policy_target
+  app_management_policies:
+    phase: 11
+    path: /policies/appManagementPolicies
+    permission: Policy.Read.All
+    columns:
+      policy_id: id
+      display_name: displayName
+      enabled: isEnabled
+      restrictions: restrictions
+  app_management_policy_targets:
+    phase: 11
+    path: /policies/appManagementPolicies/{id}/appliesTo
+    per: app_management_policies
+    permission: Policy.Read.All
+    columns: *policy_target
+  # Its own permission. Policy.Read.All does not cover it.
+  consent_policies:
+    phase: 11
+    path: /policies/permissionGrantPolicies
+    permission: Policy.Read.PermissionGrant
+    canary: true
+    columns:
+      policy_id: id
+      display_name: displayName
+      includes: includes
+      excludes: excludes
+
 # Properties read inside a payload rather than from the top of one.
 nested:
   credential:
@@ -440,6 +518,15 @@ nested:
   preauthorised:
     app_id: appId
     permission_ids: delegatedPermissionIds
+  consent_condition:
+    kind: permissionType
+    permissions: permissions
+    resource: resourceApplication
+    classification: permissionClassification
+    clients: clientApplicationIds
+    publishers: clientApplicationPublisherIds
+    tenants: clientApplicationTenantIds
+    verified_only: clientApplicationsFromVerifiedPublisherOnly
   role_permission: {actions: allowedResourceActions}
   app_policy:
     enabled: isEnabled

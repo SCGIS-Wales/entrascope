@@ -703,3 +703,161 @@ checks:
              'Identity Protection says ' || p.risk_state || ', at the level '
              || p.risk_level || '.' AS detail
       FROM protection p WHERE p.risk_state IN ('atRisk', 'confirmedCompromised')
+
+  # Custom policies. Each finding says what the application holds and offers,
+  # and the assess policies view lists every one of those permissions.
+  POL-01:
+    title: Claims policy an application should not trust
+    gate: hard
+    needs: [claims_policies, claims_policy_targets]
+    action: >-
+      Take identity claims from the object ID, or from an attribute only administrators can change.
+    query: |
+      SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
+             'Policy ' || p.name || '. ' || p.detail
+             || ' It holds ' || r.grants || ' grants and offers '
+             || r.offers || ' permissions.' AS detail,
+             CASE WHEN p.risk <> 'derived' AND r.sensitive = 1 THEN 'hard'
+                  ELSE 'advisory' END AS gate
+      FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
+      JOIN subject s ON s.app_id = p.app_id
+      WHERE s.assessed = 1 AND p.risk IN ('fixed', 'unverified', 'derived')
+  POL-02:
+    title: Accepts mapped claims without its own signing key
+    gate: hard
+    needs: [applications]
+    scope: s.application_id <> ''
+    action: >-
+      Give it a signing key of its own and turn acceptMappedClaims off.
+    query: |
+      SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
+             'Policy ' || p.name || '. ' || p.detail
+             || ' It holds ' || r.grants || ' grants and offers '
+             || r.offers || ' permissions.' AS detail,
+             CASE WHEN s.single_tenant = 0 THEN 'hard' ELSE 'advisory' END AS gate
+      FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
+      JOIN subject s ON s.app_id = p.app_id
+      WHERE s.assessed = 1 AND p.risk IN ('no signing key')
+  POL-03:
+    title: Access tokens that last too long
+    gate: advisory
+    needs: [token_lifetime_policies, token_lifetime_policy_targets]
+    action: >-
+      Shorten the lifetime, or detach the policy.
+    query: |
+      SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
+             'Policy ' || p.name || '. ' || p.detail
+             || ' It holds ' || r.grants || ' grants and offers '
+             || r.offers || ' permissions.' AS detail
+      FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
+      JOIN subject s ON s.app_id = p.app_id
+      WHERE s.assessed = 1 AND p.risk IN ('long lived')
+  POL-04:
+    title: Tokens signed with a weak algorithm
+    gate: advisory
+    needs: [token_issuance_policies, token_issuance_policy_targets]
+    action: >-
+      Move the application to SHA-256, then change the policy.
+    query: |
+      SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
+             'Policy ' || p.name || '. ' || p.detail
+             || ' It holds ' || r.grants || ' grants and offers '
+             || r.offers || ' permissions.' AS detail
+      FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
+      JOIN subject s ON s.app_id = p.app_id
+      WHERE s.assessed = 1 AND p.risk IN ('weak signature')
+  POL-05:
+    title: Federated people may sign in with a password in Entra
+    gate: advisory
+    needs: [home_realm_policies, home_realm_policy_targets]
+    action: >-
+      Detach the policy, or record why the application needs it.
+    query: |
+      SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
+             'Policy ' || p.name || '. ' || p.detail
+             || ' It holds ' || r.grants || ' grants and offers '
+             || r.offers || ' permissions.' AS detail
+      FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
+      JOIN subject s ON s.app_id = p.app_id
+      WHERE s.assessed = 1 AND p.risk IN ('password sign in')
+  POL-06:
+    title: Exempt from the credential rules of the tenant
+    gate: hard
+    needs: [app_management_policy, app_management_policies, app_management_policy_targets]
+    action: >-
+      Detach the exemption, or record why the application needs it.
+    query: |
+      SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
+             'Policy ' || p.name || '. ' || p.detail
+             || ' It holds ' || r.grants || ' grants and offers '
+             || r.offers || ' permissions.' AS detail,
+             CASE WHEN r.sensitive = 1 THEN 'hard' ELSE 'advisory' END AS gate
+      FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
+      JOIN subject s ON s.app_id = p.app_id
+      WHERE s.assessed = 1 AND p.risk IN ('exempt')
+  POL-07:
+    title: Policy that cannot be read
+    gate: review
+    needs: [claims_policies, token_lifetime_policies, token_issuance_policies, home_realm_policies]
+    action: >-
+      Read the definition by hand and correct it.
+    query: |
+      SELECT p.app_id, p.object_id, p.policy_id || ' ' || p.risk AS item,
+             'Policy ' || p.name || '. ' || p.detail
+             || ' It holds ' || r.grants || ' grants and offers '
+             || r.offers || ' permissions.' AS detail
+      FROM policy_risk p JOIN reach r ON r.app_id = p.app_id
+      JOIN subject s ON s.app_id = p.app_id
+      WHERE s.assessed = 1 AND p.risk IN ('unreadable')
+  TEN-03:
+    title: Custom consent policy that allows any permission
+    gate: tenant
+    needs: [consent_policies, role_definitions, authorization_policy]
+    scope: ""
+    action: >-
+      Name the permissions and the applications it is for.
+    query: |
+      SELECT '' AS app_id, p.policy_id AS object_id, p.risk || ' ' || p.detail AS item,
+             'Policy ' || p.name || '. ' || p.detail AS detail
+      FROM policy_risk p
+      WHERE p.kind = 'consent' AND p.app_id = ''
+  TEN-04:
+    title: Weak policy that applies to every application
+    gate: tenant
+    needs: [token_lifetime_policies, home_realm_policies]
+    scope: ""
+    action: >-
+      Change the tenant default.
+    query: |
+      SELECT '' AS app_id, p.policy_id AS object_id, p.risk AS item,
+             'The default policy ' || p.name || '. ' || p.detail AS detail
+      FROM policy_risk p
+      WHERE p.kind <> 'consent' AND p.app_id = ''
+
+  RET-01:
+    title: Named as temporary and not in continuing use
+    gate: advisory
+    absence: true
+    needs: [sign_in_activity]
+    scope: s.app_id IN (SELECT t.app_id FROM retirement t)
+    action: >-
+      Confirm with its owner that it was only for testing. Disable it, then
+      delete it after the restore window.
+    query: |
+      SELECT t.app_id, t.object_id, '' AS item,
+             'Its name suggests it is temporary. ' || t.reason || ' It holds '
+             || t.grants || ' grants and ' || t.live_credentials
+             || ' credentials that still work.' AS detail
+      FROM retirement t WHERE t.verdict = 'retire'
+  RET-02:
+    title: Named as temporary and still in use
+    gate: review
+    needs: [sign_in_activity]
+    scope: s.app_id IN (SELECT t.app_id FROM retirement t)
+    action: >-
+      Find out what depends on it. Replace it with an application that is
+      managed, or rename it.
+    query: |
+      SELECT t.app_id, t.object_id, '' AS item,
+             'Its name suggests it is temporary. ' || t.reason AS detail
+      FROM retirement t WHERE t.verdict = 'in use'

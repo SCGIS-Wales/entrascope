@@ -229,6 +229,8 @@ def object_sets(
     tenant's own holds a grant on them.
     """
     ours = {item for item, kind in classes.items() if kind != FIRST_PARTY}
+    if which in sources.sources:
+        return sorted(values_of(answers, sources, which, "policy_id"))
     if which == "own_applications":
         return sorted(values_of(answers, sources, "applications", "object_id"))
     if which == "holders":
@@ -299,7 +301,8 @@ def gather(
                 )
             )
     classes = classes_found(answers, tenant_id, config)
-    for which in OBJECT_SETS:
+    listed = {spec.per for spec in sources.sources.values()} & set(sources.sources)
+    for which in (*OBJECT_SETS, *sorted(listed)):
         wanted = object_sets(which, answers, classes, sources)
         for name, spec in sources.sources.items():
             if spec.per == which:

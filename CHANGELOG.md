@@ -23,7 +23,11 @@ versioning.
 - `entrascope assess report` writes registers, action sheets, a summary and an
   evidence pack. `entrascope assess decide` says whether one application may be
   granted a permission on another, and exits with 1 to deny.
-- Seven MCP tools that answer from stored assessments. The remote server leaves
+- `entrascope assess policies` weighs each custom policy against every
+  permission its application holds or offers. `entrascope assess retirement`
+  lists applications named as temporary and judges them by their use. The
+  assessor now also needs `Policy.Read.PermissionGrant`.
+- MCP tools that answer from stored assessments. The remote server leaves
   them out until `assess.enabled` is set in `config/server.yaml`, and then asks
   for an app role.
 

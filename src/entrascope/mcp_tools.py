@@ -639,6 +639,47 @@ def register_assess_tools(
         return list(payload(rows, config))
 
     @server.tool(
+        name="assess_policies",
+        auth=auth,
+        description=(
+            "List the custom policies attached to applications: claims mapping, "
+            "token lifetime, token issuance, home realm discovery, app "
+            "management and consent. Each has its weaknesses, a risk, and every "
+            "permission the application holds or offers. Risk is high, medium, "
+            "low, unknown or none found."
+        ),
+    )
+    def assess_policies(
+        app: str | None = None,
+        risk: str | None = None,
+        run: str = LATEST,
+        tenant: str | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = rows_where(folder(run, tenant), config, "policies", app, risk=risk)
+        return list(payload(rows, config))
+
+    @server.tool(
+        name="assess_retirement",
+        auth=auth,
+        description=(
+            "List applications whose names suggest they were for testing or are "
+            "waiting to be deleted, and say from their recorded use whether each "
+            "should be retired. Verdict is retire, in use, too new to say or "
+            "usage not assessed."
+        ),
+    )
+    def assess_retirement(
+        app: str | None = None,
+        verdict: str | None = None,
+        run: str = LATEST,
+        tenant: str | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = rows_where(
+            folder(run, tenant), config, "retirement", app, verdict=verdict
+        )
+        return list(payload(rows, config))
+
+    @server.tool(
         name="assess_decision",
         auth=auth,
         description=(
@@ -689,6 +730,8 @@ COMMAND_TOOLS: dict[str, str] = {
     "assess permissions": "assess_permissions",
     "assess creators": "assess_creators",
     "assess coverage": "assess_coverage",
+    "assess policies": "assess_policies",
+    "assess retirement": "assess_retirement",
     "assess decide": "assess_decision",
 }
 
@@ -764,6 +807,8 @@ ASSESS_TOOLS = (
     "assess_creators",
     "assess_credentials",
     "assess_coverage",
+    "assess_policies",
+    "assess_retirement",
     "assess_decision",
 )
 

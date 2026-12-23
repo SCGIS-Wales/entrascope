@@ -298,6 +298,11 @@ assess:
       consent: admin
       required: true
       purpose: Read application management, authorisation and Conditional Access policies.
+    - name: Policy.Read.PermissionGrant
+      app_role_id: 9e640839-a198-48fb-8b9a-013fd6f6cbcd
+      consent: admin
+      required: true
+      purpose: Read the policies that say who may consent to what.
     - name: RoleManagement.Read.Directory
       app_role_id: 483bed4a-2ad3-4361-a73b-c83ccdbdc53c
       consent: admin
